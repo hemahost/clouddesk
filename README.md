@@ -6,7 +6,7 @@ CloudDesk is a learning project for building a multi-user collaboration platform
 
 `HTTP request -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
 
-`GET /api/users` lists users. `POST /api/users` creates one. Both return objects containing `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
+`GET /api/users` lists users, `GET /api/users/{id}` returns one user, and `POST /api/users` creates one. These endpoints return objects containing `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
 
 ## Run locally
 
@@ -34,7 +34,9 @@ $body = @{ name = 'Grace Hopper'; email = 'grace@example.com' } | ConvertTo-Json
 Invoke-RestMethod -Uri 'http://localhost:8080/api/users' -Method Post -ContentType 'application/json' -Body $body
 ```
 
-The response is `201 Created` with the new `id` and `name`. Blank names, malformed emails, and values longer than 255 characters receive `400 Bad Request` with field errors. Emails are stored in lowercase; a duplicate email receives `409 Conflict`.
+The response is `201 Created` with the new `id` and `name`. Its `Location` header points to `/api/users/{id}`, which can be requested to retrieve that user. An unknown id receives `404 Not Found`.
+
+Blank names, malformed emails, and values longer than 255 characters receive `400 Bad Request` with field errors. Emails are stored in lowercase; a duplicate email receives `409 Conflict`.
 
 Run tests with `./mvnw.cmd test`. Tests use an in-memory H2 database, so PostgreSQL does not need to be running for them.
 
@@ -48,3 +50,4 @@ The database URL, username, and password can be overridden with `CLOUDDESK_DB_UR
 - `UserRepository` supplies database operations for the `User` entity.
 - `User` maps to the `users` table; `schema.sql` defines that table.
 - `CreateUserRequest` validates incoming JSON; `UserExceptionHandler` formats validation and duplicate-email errors.
+- `UserNotFoundException` represents a missing user and is translated into a `404 Not Found` response.
