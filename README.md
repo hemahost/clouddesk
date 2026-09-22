@@ -4,9 +4,9 @@ CloudDesk is a learning project for building a multi-user collaboration platform
 
 ## Current request flow
 
-`GET /api/users -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
+`HTTP request -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
 
-The endpoint currently lists users as objects containing `id` and `name`. Email is stored in the database but is not exposed by this unauthenticated endpoint. Creating users through HTTP is a later step.
+`GET /api/users` lists users. `POST /api/users` creates one. Both return objects containing `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
 
 ## Run locally
 
@@ -27,6 +27,15 @@ pg_ctl -D .postgres-data -l .postgres.log -o '-h 127.0.0.1 -p 5434' start
 
 Open `http://localhost:8080/api/users`. A fresh database returns `[]`. Stop the application with Ctrl+C. To stop PostgreSQL, run `pg_ctl -D .postgres-data stop`.
 
+To create a user while the app is running:
+
+```powershell
+$body = @{ name = 'Grace Hopper'; email = 'grace@example.com' } | ConvertTo-Json
+Invoke-RestMethod -Uri 'http://localhost:8080/api/users' -Method Post -ContentType 'application/json' -Body $body
+```
+
+The response is `201 Created` with the new `id` and `name`. Blank names, malformed emails, and values longer than 255 characters receive `400 Bad Request` with field errors. Emails are stored in lowercase; a duplicate email receives `409 Conflict`.
+
 Run tests with `./mvnw.cmd test`. Tests use an in-memory H2 database, so PostgreSQL does not need to be running for them.
 
 The database URL, username, and password can be overridden with `CLOUDDESK_DB_URL`, `CLOUDDESK_DB_USER`, and `CLOUDDESK_DB_PASSWORD`. `schema.sql` creates the initial table if absent, and Hibernate validates the entity mapping at startup. This bootstrap script is for Phase 1; schema changes will need versioned migrations later.
@@ -38,3 +47,4 @@ The database URL, username, and password can be overridden with `CLOUDDESK_DB_UR
 - `UserService` calls the repository and maps entities to `UserResponse` DTOs.
 - `UserRepository` supplies database operations for the `User` entity.
 - `User` maps to the `users` table; `schema.sql` defines that table.
+- `CreateUserRequest` validates incoming JSON; `UserExceptionHandler` formats validation and duplicate-email errors.
