@@ -1,1 +1,40 @@
-# clouddesk
+# CloudDesk
+
+CloudDesk is a learning project for building a multi-user collaboration platform with Java 21, Spring Boot, and PostgreSQL. Phase 1 follows a Users request through the backend.
+
+## Current request flow
+
+`GET /api/users -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
+
+The endpoint currently lists users as objects containing `id` and `name`. Email is stored in the database but is not exposed by this unauthenticated endpoint. Creating users through HTTP is a later step.
+
+## Run locally
+
+Install PostgreSQL 17 and make `initdb`, `pg_ctl`, and `createdb` available on your `PATH`. For a first-time setup, run these commands from this directory in PowerShell:
+
+```powershell
+initdb -D .postgres-data -A trust -U postgres
+pg_ctl -D .postgres-data -l .postgres.log -o '-h 127.0.0.1 -p 5434' start
+createdb -h 127.0.0.1 -p 5434 -U postgres -E UTF8 -T template0 clouddesk
+```
+
+The development cluster lives in `.postgres-data` (ignored by Git), listens only on `127.0.0.1:5434`, and uses local trust authentication. Keep it local; use proper credentials for any shared or deployed database. On later sessions, start the existing cluster and the app:
+
+```powershell
+pg_ctl -D .postgres-data -l .postgres.log -o '-h 127.0.0.1 -p 5434' start
+./mvnw.cmd spring-boot:run
+```
+
+Open `http://localhost:8080/api/users`. A fresh database returns `[]`. Stop the application with Ctrl+C. To stop PostgreSQL, run `pg_ctl -D .postgres-data stop`.
+
+Run tests with `./mvnw.cmd test`. Tests use an in-memory H2 database, so PostgreSQL does not need to be running for them.
+
+The database URL, username, and password can be overridden with `CLOUDDESK_DB_URL`, `CLOUDDESK_DB_USER`, and `CLOUDDESK_DB_PASSWORD`. `schema.sql` creates the initial table if absent, and Hibernate validates the entity mapping at startup. This bootstrap script is for Phase 1; schema changes will need versioned migrations later.
+
+## What to inspect
+
+- `CloudDeskApplication` starts Spring and defines the package scanning root.
+- `UserController` maps the HTTP request and returns JSON.
+- `UserService` calls the repository and maps entities to `UserResponse` DTOs.
+- `UserRepository` supplies database operations for the `User` entity.
+- `User` maps to the `users` table; `schema.sql` defines that table.
