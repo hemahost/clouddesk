@@ -18,15 +18,21 @@ public class UserService {
 
     public List<UserResponse> getUsers() {
         return userRepository.findAll().stream()
-                .map(user -> new UserResponse(user.getId(), user.getName()))
+                .map(UserResponse::from)
                 .toList();
+    }
+
+    public UserResponse getUser(Long id) {
+        return userRepository.findById(id)
+                .map(UserResponse::from)
+                .orElseThrow(() -> new UserNotFoundException(id));
     }
 
     public UserResponse createUser(CreateUserRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
         try {
             User saved = userRepository.saveAndFlush(new User(request.name().trim(), email));
-            return new UserResponse(saved.getId(), saved.getName());
+            return UserResponse.from(saved);
         } catch (DataIntegrityViolationException exception) {
             if (isUniqueViolation(exception)) {
                 throw new DuplicateEmailException();
