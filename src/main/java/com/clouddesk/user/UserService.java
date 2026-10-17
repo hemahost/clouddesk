@@ -56,6 +56,12 @@ public class UserService {
     }
 
     @Transactional
+    public UserResponse registerUser(String name, String email, String passwordHash) {
+        User user = new User(normalizeName(name), normalizeEmail(email), passwordHash);
+        return saveAndMap(user);
+    }
+
+    @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
         User user = findUser(id);
         user.update(normalizeName(request.name()), normalizeEmail(request.email()));

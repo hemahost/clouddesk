@@ -1,0 +1,106 @@
+package com.clouddesk.auth;
+
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+
+import com.clouddesk.user.User;
+import com.clouddesk.user.UserRepository;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class AuthControllerIntegrationTests {
+
+    private static final String PASSWORD = "correct-horse-battery-staple";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @BeforeEach
+    void clearUsers() {
+        userRepository.deleteAll();
+    }
+
+    @Test
+    void registersUserWithHashedPassword() throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "name":"  Ada Lovelace  ",
+                                  "email":"ADA@EXAMPLE.COM",
+                                  "password":"correct-horse-battery-staple"
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", matchesPattern("/api/users/\\d+")))
+                .andExpect(jsonPath("$.id").isNumber())
+                .andExpect(jsonPath("$.name").value("Ada Lovelace"))
+                .andExpect(jsonPath("$.email").doesNotExist())
+                .andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist());
+
+        User user = userRepository.findByEmail("ada@example.com").orElseThrow();
+        assertNotNull(user.getPasswordHash());
+        assertNotEquals(PASSWORD, user.getPasswordHash());
+        assertTrue(passwordEncoder.matches(PASSWORD, user.getPasswordHash()));
+    }
+
+    @Test
+    void rejectsInvalidRegistration() throws Exception {
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":" ","email":"invalid","password":"short"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists())
+                .andExpect(jsonPath("$.fieldErrors.email").exists())
+                .andExpect(jsonPath("$.fieldErrors.password").exists());
+
+        assertEquals(0, userRepository.count());
+    }
+
+    @Test
+    void rejectsDuplicateEmailIgnoringCase() throws Exception {
+        register("First User", "DUPLICATE@EXAMPLE.COM").andExpect(status().isCreated());
+
+        register("Second User", "duplicate@example.com")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("A user with this email already exists"));
+
+        assertEquals(1, userRepository.count());
+        assertFalse(userRepository.findByEmail("duplicate@example.com").orElseThrow().getPasswordHash().isBlank());
+    }
+
+    private ResultActions register(String name, String email) throws Exception {
+        return mockMvc.perform(post("/api/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"%s","email":"%s","password":"%s"}
+                        """.formatted(name, email, PASSWORD)));
+    }
+}
