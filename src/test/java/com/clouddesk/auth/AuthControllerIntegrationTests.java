@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -19,7 +20,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 import com.clouddesk.user.User;
@@ -99,6 +102,77 @@ class AuthControllerIntegrationTests {
         assertFalse(userRepository.findByEmail("duplicate@example.com").orElseThrow().getPasswordHash().isBlank());
     }
 
+    @Test
+    void logsInAndUsesSessionForLaterRequests() throws Exception {
+        User saved = userRepository.save(new User(
+                "Ada Lovelace",
+                "ada@example.com",
+                passwordEncoder.encode(PASSWORD)));
+
+        MvcResult loginResult = login("ADA@EXAMPLE.COM", PASSWORD)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(saved.getId()))
+                .andExpect(jsonPath("$.name").value("Ada Lovelace"))
+                .andExpect(jsonPath("$.email").value("ada@example.com"))
+                .andExpect(jsonPath("$.password").doesNotExist())
+                .andExpect(jsonPath("$.passwordHash").doesNotExist())
+                .andReturn();
+
+        MockHttpSession session = (MockHttpSession) loginResult.getRequest().getSession(false);
+        assertNotNull(session);
+
+        mockMvc.perform(get("/api/auth/me").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(saved.getId()))
+                .andExpect(jsonPath("$.email").value("ada@example.com"));
+    }
+
+    @Test
+    void rejectsInvalidCredentialsWithoutRevealingWhichFieldWasWrong() throws Exception {
+        userRepository.save(new User(
+                "Ada Lovelace",
+                "ada@example.com",
+                passwordEncoder.encode(PASSWORD)));
+
+        login("ada@example.com", "wrong-password")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Invalid email or password"));
+
+        login("missing@example.com", PASSWORD)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Invalid email or password"));
+    }
+
+    @Test
+    void logoutInvalidatesTheAuthenticatedSession() throws Exception {
+        userRepository.save(new User(
+                "Ada Lovelace",
+                "ada@example.com",
+                passwordEncoder.encode(PASSWORD)));
+        MvcResult loginResult = login("ada@example.com", PASSWORD)
+                .andExpect(status().isOk())
+                .andReturn();
+        MockHttpSession session = (MockHttpSession) loginResult.getRequest().getSession(false);
+
+        mockMvc.perform(post("/api/auth/logout").session(session).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Authentication is required"));
+    }
+
+    @Test
+    void loginStillRequiresCsrfProtection() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"ada@example.com","password":"%s"}
+                                """.formatted(PASSWORD)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access is denied"));
+    }
+
     private ResultActions register(String name, String email) throws Exception {
         return mockMvc.perform(post("/api/auth/register")
                 .with(csrf())
@@ -106,5 +180,14 @@ class AuthControllerIntegrationTests {
                 .content("""
                         {"name":"%s","email":"%s","password":"%s"}
                         """.formatted(name, email, PASSWORD)));
+    }
+
+    private ResultActions login(String email, String password) throws Exception {
+        return mockMvc.perform(post("/api/auth/login")
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"email":"%s","password":"%s"}
+                        """.formatted(email, password)));
     }
 }
