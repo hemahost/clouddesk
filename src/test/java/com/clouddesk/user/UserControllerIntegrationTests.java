@@ -1,5 +1,7 @@
 package com.clouddesk.user;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -190,5 +192,58 @@ class UserControllerIntegrationTests {
         mockMvc.perform(delete("/api/users/9223372036854775807"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("User 9223372036854775807 was not found"));
+    }
+
+    @Test
+    void returnsSortedUserPage() throws Exception {
+        userRepository.saveAllAndFlush(List.of(
+                new User("Alice", "alice@example.com"),
+                new User("Charlie", "charlie@example.com"),
+                new User("Bob", "bob@example.com")));
+
+        mockMvc.perform(get("/api/users")
+                        .param("page", "0")
+                        .param("size", "2")
+                        .param("sortBy", "name")
+                        .param("direction", "desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].name").value("Charlie"))
+                .andExpect(jsonPath("$.content[1].name").value("Bob"))
+                .andExpect(jsonPath("$.page").value(0))
+                .andExpect(jsonPath("$.size").value(2))
+                .andExpect(jsonPath("$.totalElements").value(3))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.first").value(true))
+                .andExpect(jsonPath("$.last").value(false));
+
+        mockMvc.perform(get("/api/users")
+                        .param("page", "1")
+                        .param("size", "2")
+                        .param("sortBy", "name")
+                        .param("direction", "desc"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].name").value("Alice"))
+                .andExpect(jsonPath("$.last").value(true));
+    }
+
+    @Test
+    void rejectsInvalidPaginationParameters() throws Exception {
+        mockMvc.perform(get("/api/users").param("page", "-1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Page must be zero or greater"));
+
+        mockMvc.perform(get("/api/users").param("size", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Size must be between 1 and 100"));
+
+        mockMvc.perform(get("/api/users").param("sortBy", "email"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("sortBy must be id or name"));
+
+        mockMvc.perform(get("/api/users").param("direction", "sideways"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Direction must be asc or desc"));
     }
 }

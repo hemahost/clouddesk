@@ -21,6 +21,7 @@ class UserServiceIntegrationTests {
     void returnsStoredUsersWithoutEmail() {
         User saved = userRepository.save(new User("Ada Lovelace", "ada@example.com"));
 
-        assertTrue(userService.getUsers().contains(new UserResponse(saved.getId(), "Ada Lovelace")));
+        assertTrue(userService.getUsers(0, 20, "id", "asc").content()
+                .contains(new UserResponse(saved.getId(), "Ada Lovelace")));
     }
 }

@@ -13,6 +13,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = UserController.class)
 class UserExceptionHandler {
 
+    @ExceptionHandler(InvalidUserPageException.class)
+    ResponseEntity<ProblemDetail> invalidPage(InvalidUserPageException exception) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(problem);
+    }
+
     @ExceptionHandler(UserNotFoundException.class)
     ResponseEntity<ProblemDetail> userNotFound(UserNotFoundException exception) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
