@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.web.servlet.MockMvc;
@@ -39,6 +40,9 @@ class AuthControllerIntegrationTests {
 
     @Autowired
     private PasswordEncoder passwordEncoder;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     @Autowired
     private UserRepository userRepository;
@@ -139,6 +143,21 @@ class AuthControllerIntegrationTests {
                 .andExpect(jsonPath("$.detail").value("Invalid email or password"));
 
         login("missing@example.com", PASSWORD)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail").value("Invalid email or password"));
+    }
+
+    @Test
+    void rejectsDisabledLegacyAccountBeforePasswordVerification() throws Exception {
+        User legacy = userRepository.saveAndFlush(new User(
+                "Legacy User",
+                "legacy@example.com",
+                passwordEncoder.encode(PASSWORD)));
+        jdbcTemplate.update(
+                "UPDATE users SET enabled = FALSE, password_hash = '{disabled}' WHERE id = ?",
+                legacy.getId());
+
+        login("legacy@example.com", PASSWORD)
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.detail").value("Invalid email or password"));
     }

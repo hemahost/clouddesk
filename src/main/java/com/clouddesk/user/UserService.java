@@ -50,12 +50,6 @@ public class UserService {
     }
 
     @Transactional
-    public UserResponse createUser(CreateUserRequest request) {
-        User user = new User(normalizeName(request.name()), normalizeEmail(request.email()));
-        return saveAndMap(user);
-    }
-
-    @Transactional
     public UserResponse registerUser(String name, String email, String passwordHash) {
         User user = new User(normalizeName(name), normalizeEmail(email), passwordHash);
         return saveAndMap(user);

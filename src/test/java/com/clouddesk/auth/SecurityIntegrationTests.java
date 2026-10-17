@@ -93,12 +93,9 @@ class SecurityIntegrationTests {
     }
 
     @Test
-    @Transactional
-    void refusesLegacyUserWithoutPasswordHash() {
-        userRepository.save(new User("Legacy User", "legacy-security@example.com"));
-
+    void refusesUnknownUser() {
         assertThrows(
                 UsernameNotFoundException.class,
-                () -> userDetailsService.loadUserByUsername("legacy-security@example.com"));
+                () -> userDetailsService.loadUserByUsername("missing@example.com"));
     }
 }

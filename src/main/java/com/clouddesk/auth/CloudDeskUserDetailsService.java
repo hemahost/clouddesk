@@ -22,7 +22,6 @@ class CloudDeskUserDetailsService implements UserDetailsService {
     public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
         return userRepository.findByEmail(normalizedEmail)
-                .filter(user -> user.getPasswordHash() != null)
                 .map(CloudDeskUserPrincipal::from)
                 .orElseThrow(() -> new UsernameNotFoundException("Invalid credentials"));
     }

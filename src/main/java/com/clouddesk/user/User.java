@@ -21,20 +21,20 @@ public class User {
     @Column(nullable = false, unique = true)
     private String email;
 
-    @Column(name = "password_hash")
+    @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
-    protected User() {
-    }
+    @Column(nullable = false)
+    private boolean enabled;
 
-    public User(String name, String email) {
-        this(name, email, null);
+    protected User() {
     }
 
     public User(String name, String email, String passwordHash) {
         this.name = name;
         this.email = email;
         this.passwordHash = passwordHash;
+        this.enabled = true;
     }
 
     public Long getId() {
@@ -51,6 +51,10 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
     }
 
     public void update(String name, String email) {

@@ -16,20 +16,28 @@ public final class CloudDeskUserPrincipal implements UserDetails {
     private final String name;
     private final String email;
     private final String passwordHash;
+    private final boolean enabled;
 
-    private CloudDeskUserPrincipal(Long id, String name, String email, String passwordHash) {
+    private CloudDeskUserPrincipal(
+            Long id,
+            String name,
+            String email,
+            String passwordHash,
+            boolean enabled) {
         this.id = id;
         this.name = name;
         this.email = email;
         this.passwordHash = passwordHash;
+        this.enabled = enabled;
     }
 
-    static CloudDeskUserPrincipal from(User user) {
+    public static CloudDeskUserPrincipal from(User user) {
         return new CloudDeskUserPrincipal(
                 user.getId(),
                 user.getName(),
                 user.getEmail(),
-                user.getPasswordHash());
+                user.getPasswordHash(),
+                user.isEnabled());
     }
 
     public Long id() {
@@ -42,6 +50,10 @@ public final class CloudDeskUserPrincipal implements UserDetails {
 
     public String email() {
         return email;
+    }
+
+    CloudDeskUserPrincipal withProfile(String name, String email) {
+        return new CloudDeskUserPrincipal(id, name, email, passwordHash, enabled);
     }
 
     @Override
@@ -58,5 +70,10 @@ public final class CloudDeskUserPrincipal implements UserDetails {
     @Override
     public String getUsername() {
         return email;
+    }
+
+    @Override
+    public boolean isEnabled() {
+        return enabled;
     }
 }
