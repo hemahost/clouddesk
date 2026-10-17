@@ -5,10 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -26,6 +28,11 @@ class UserControllerIntegrationTests {
 
     @Autowired
     private UserRepository userRepository;
+
+    @BeforeEach
+    void clearUsers() {
+        userRepository.deleteAll();
+    }
 
     @Test
     void createsUser() throws Exception {
@@ -97,5 +104,70 @@ class UserControllerIntegrationTests {
         assertEquals(1, userRepository.findAll().stream()
                 .filter(user -> user.getEmail().equals("duplicate@example.com"))
                 .count());
+    }
+
+    @Test
+    void updatesUser() throws Exception {
+        User user = userRepository.saveAndFlush(new User("Old Name", "old@example.com"));
+
+        mockMvc.perform(put("/api/users/{id}", user.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"  New Name  ","email":"NEW@EXAMPLE.COM"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(user.getId()))
+                .andExpect(jsonPath("$.name").value("New Name"))
+                .andExpect(jsonPath("$.email").doesNotExist());
+
+        User updated = userRepository.findById(user.getId()).orElseThrow();
+        assertEquals("New Name", updated.getName());
+        assertEquals("new@example.com", updated.getEmail());
+    }
+
+    @Test
+    void rejectsInvalidUserUpdate() throws Exception {
+        User user = userRepository.saveAndFlush(new User("Original Name", "original@example.com"));
+
+        mockMvc.perform(put("/api/users/{id}", user.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":" ","email":"not-an-email"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists())
+                .andExpect(jsonPath("$.fieldErrors.email").exists());
+
+        User unchanged = userRepository.findById(user.getId()).orElseThrow();
+        assertEquals("Original Name", unchanged.getName());
+        assertEquals("original@example.com", unchanged.getEmail());
+    }
+
+    @Test
+    void returnsNotFoundWhenUpdatingUnknownUser() throws Exception {
+        mockMvc.perform(put("/api/users/9223372036854775807")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Unknown User","email":"unknown@example.com"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("User 9223372036854775807 was not found"));
+    }
+
+    @Test
+    void rejectsUpdateToAnotherUsersEmail() throws Exception {
+        User first = userRepository.saveAndFlush(new User("First User", "first@example.com"));
+        User second = userRepository.saveAndFlush(new User("Second User", "second@example.com"));
+
+        mockMvc.perform(put("/api/users/{id}", second.getId())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Second User","email":"FIRST@EXAMPLE.COM"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("A user with this email already exists"));
+
+        assertEquals("first@example.com", userRepository.findById(first.getId()).orElseThrow().getEmail());
+        assertEquals("second@example.com", userRepository.findById(second.getId()).orElseThrow().getEmail());
     }
 }

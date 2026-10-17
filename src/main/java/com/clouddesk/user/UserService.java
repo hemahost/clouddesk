@@ -6,6 +6,7 @@ import java.util.Locale;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UserService {
@@ -33,6 +34,24 @@ public class UserService {
         try {
             User saved = userRepository.saveAndFlush(new User(request.name().trim(), email));
             return UserResponse.from(saved);
+        } catch (DataIntegrityViolationException exception) {
+            if (isUniqueViolation(exception)) {
+                throw new DuplicateEmailException();
+            }
+            throw exception;
+        }
+    }
+
+    @Transactional
+    public UserResponse updateUser(Long id, UpdateUserRequest request) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new UserNotFoundException(id));
+        String email = request.email().trim().toLowerCase(Locale.ROOT);
+        user.update(request.name().trim(), email);
+
+        try {
+            userRepository.flush();
+            return UserResponse.from(user);
         } catch (DataIntegrityViolationException exception) {
             if (isUniqueViolation(exception)) {
                 throw new DuplicateEmailException();
