@@ -17,20 +17,21 @@ The next milestone is authentication. Before adding Spring Security, be comforta
 
 ## Phase 2 status
 
-Steps 2.1 through 2.3 are complete: CloudDesk will use server-side session authentication,
-Flyway V2 adds password-hash storage, and the registration endpoint creates accounts
-with one-way password hashes.
+Steps 2.1 through 2.4 are complete: CloudDesk uses a server-side session design,
+Flyway V2 adds password-hash storage, registration creates accounts with one-way
+password hashes, and Spring Security now protects private endpoints.
 The rationale, endpoint contract, CSRF strategy, and authorization boundary are
 recorded in [`docs/architecture/001-session-authentication.md`](docs/architecture/001-session-authentication.md).
 The password column temporarily accepts `NULL` so existing Phase 1 users and the
 current creation endpoint continue to work. Registration always provides a hash,
 and a later migration will enforce `NOT NULL` after unrestricted user creation is
-removed. Login and endpoint protection are not enabled yet. Step 2.4 will add the
-Spring Security filter chain and authentication foundation.
+removed. Registration and CSRF-token retrieval are public. Other requests require
+authentication and receive `401 Unauthorized` without it. Step 2.5 will implement
+login, logout, and the authenticated-user endpoint.
 
 ## Current request flow
 
-`HTTP request -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
+`HTTP request -> Spring Security filter chain -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
 
 `GET /api/users` lists users, `GET /api/users/{id}` returns one user, `POST /api/users` creates one, `PUT /api/users/{id}` updates one, and `DELETE /api/users/{id}` deletes one. Read and write responses contain `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
 
@@ -39,18 +40,24 @@ Registration follows a second flow:
 `POST /api/auth/register -> AuthController -> AuthService -> PasswordEncoder -> UserService -> UserRepository -> PostgreSQL -> 201 Created`
 
 ```powershell
+$session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+$csrf = Invoke-RestMethod -Uri 'http://localhost:8080/api/auth/csrf' -WebSession $session
+$headers = @{}
+$headers[$csrf.headerName] = $csrf.token
 $body = @{
     name = 'Ada Lovelace'
     email = 'ada@example.com'
     password = 'correct-horse-battery-staple'
 } | ConvertTo-Json
-Invoke-RestMethod -Uri 'http://localhost:8080/api/auth/register' -Method Post -ContentType 'application/json' -Body $body
+Invoke-RestMethod -Uri 'http://localhost:8080/api/auth/register' -Method Post `
+    -WebSession $session -Headers $headers -ContentType 'application/json' -Body $body
 ```
 
 Passwords must contain 12 to 72 characters. The API passes the password to a
 Spring Security `PasswordEncoder` and stores only a delegating BCrypt hash. The
 response contains only the new user's `id` and `name`; registration does not log
-the user in yet. Duplicate emails receive `409 Conflict`.
+the user in yet. Duplicate emails receive `409 Conflict`. Spring Security checks
+the CSRF token before the request reaches `AuthController`.
 
 ## Run locally
 
@@ -69,7 +76,14 @@ pg_ctl -D .postgres-data -l .postgres.log -o '-h 127.0.0.1 -p 5434' start
 ./mvnw.cmd spring-boot:run
 ```
 
-Open `http://localhost:8080/api/users`. A fresh database returns a page object with an empty `content` array. Stop the application with Ctrl+C. To stop PostgreSQL, run `pg_ctl -D .postgres-data stop`.
+Open `http://localhost:8080/api/auth/csrf` to inspect the public CSRF-token response.
+`http://localhost:8080/api/users` returns `401 Unauthorized` until login is
+implemented in Step 2.5. Stop the application with Ctrl+C. To stop PostgreSQL,
+run `pg_ctl -D .postgres-data stop`.
+
+The user endpoints described below require authentication, and write requests
+also require CSRF tokens. Until Step 2.5 adds login, integration tests exercise
+these protected flows.
 
 The user list is paginated and sorted in the database:
 
@@ -140,3 +154,7 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `AuthController` exposes registration under `/api/auth`.
 - `AuthService` hashes passwords before delegating user persistence to `UserService`.
 - `RegisterRequest` validates registration input and redacts its password from its string representation.
+- `SecurityConfiguration` defines public and protected routes and keeps CSRF protection enabled.
+- `CloudDeskUserDetailsService` loads registered accounts; legacy users without password hashes cannot authenticate.
+- `CloudDeskUserPrincipal` represents the authenticated CloudDesk identity without exposing its stored hash as a data property.
+- `ApiSecurityErrorHandler` returns problem-detail JSON for filter-chain `401` and `403` failures.
