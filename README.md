@@ -25,7 +25,15 @@ pg_ctl -D .postgres-data -l .postgres.log -o '-h 127.0.0.1 -p 5434' start
 ./mvnw.cmd spring-boot:run
 ```
 
-Open `http://localhost:8080/api/users`. A fresh database returns `[]`. Stop the application with Ctrl+C. To stop PostgreSQL, run `pg_ctl -D .postgres-data stop`.
+Open `http://localhost:8080/api/users`. A fresh database returns a page object with an empty `content` array. Stop the application with Ctrl+C. To stop PostgreSQL, run `pg_ctl -D .postgres-data stop`.
+
+The user list is paginated and sorted in the database:
+
+```text
+GET /api/users?page=0&size=20&sortBy=id&direction=asc
+```
+
+Page numbering starts at 0. The defaults are page 0, size 20, sorting by id ascending. Size must be between 1 and 100, `sortBy` accepts `id` or `name`, and `direction` accepts `asc` or `desc`. The response contains `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`.
 
 To create a user while the app is running:
 
@@ -65,6 +73,7 @@ The database URL, username, and password can be overridden with `CLOUDDESK_DB_UR
 - `UserController` maps the HTTP request and returns JSON.
 - `UserService` calls the repository and maps entities to `UserResponse` DTOs.
 - `UserRepository` supplies database operations for the `User` entity.
+- `UserPageResponse` defines the stable JSON contract for paginated user lists.
 - `User` maps to the `users` table; `schema.sql` defines that table.
 - `CreateUserRequest` validates incoming JSON; `UserExceptionHandler` formats validation and duplicate-email errors.
 - `UpdateUserRequest` validates replacement values for `PUT /api/users/{id}`.
