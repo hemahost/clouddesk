@@ -65,7 +65,21 @@ A successful deletion returns `204 No Content` because the deleted resource has 
 
 Run tests with `./mvnw.cmd test`. Tests use an in-memory H2 database, so PostgreSQL does not need to be running for them.
 
-The database URL, username, and password can be overridden with `CLOUDDESK_DB_URL`, `CLOUDDESK_DB_USER`, and `CLOUDDESK_DB_PASSWORD`. `schema.sql` creates the initial table if absent, and Hibernate validates the entity mapping at startup. This bootstrap script is for Phase 1; schema changes will need versioned migrations later.
+The database URL, username, and password can be overridden with `CLOUDDESK_DB_URL`, `CLOUDDESK_DB_USER`, and `CLOUDDESK_DB_PASSWORD`.
+
+## Database migrations
+
+Flyway owns the database schema. On startup it reads versioned scripts from `src/main/resources/db/migration`, applies migrations that have not run, and records them in `flyway_schema_history`. Hibernate then validates that the Java entities match the migrated schema.
+
+`V1__create_users_table.sql` creates the initial users table. Never edit a migration after it has been applied to a shared database. Add a new migration such as `V2__add_user_status.sql` for every later schema change.
+
+A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
+
+```powershell
+./mvnw.cmd spring-boot:run '-Dspring-boot.run.arguments=--spring.flyway.baseline-on-migrate=true --spring.flyway.baseline-version=0'
+```
+
+Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` command. Baseline mode is intentionally not enabled in committed configuration because explicit adoption protects against accidentally accepting the wrong nonempty database.
 
 ## What to inspect
 
@@ -74,7 +88,7 @@ The database URL, username, and password can be overridden with `CLOUDDESK_DB_UR
 - `UserService` calls the repository and maps entities to `UserResponse` DTOs.
 - `UserRepository` supplies database operations for the `User` entity.
 - `UserPageResponse` defines the stable JSON contract for paginated user lists.
-- `User` maps to the `users` table; `schema.sql` defines that table.
+- `User` maps to the `users` table; Flyway migration V1 defines that table.
 - `CreateUserRequest` validates incoming JSON; `UserExceptionHandler` formats validation and duplicate-email errors.
 - `UpdateUserRequest` validates replacement values for `PUT /api/users/{id}`.
 - `UserNotFoundException` represents a missing user and is translated into a `404 Not Found` response.
