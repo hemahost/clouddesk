@@ -1,8 +1,10 @@
 package com.clouddesk.user;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -169,5 +171,24 @@ class UserControllerIntegrationTests {
 
         assertEquals("first@example.com", userRepository.findById(first.getId()).orElseThrow().getEmail());
         assertEquals("second@example.com", userRepository.findById(second.getId()).orElseThrow().getEmail());
+    }
+
+    @Test
+    void deletesUser() throws Exception {
+        User user = userRepository.saveAndFlush(new User("Delete Me", "delete@example.com"));
+
+        mockMvc.perform(delete("/api/users/{id}", user.getId()))
+                .andExpect(status().isNoContent());
+
+        assertFalse(userRepository.existsById(user.getId()));
+        mockMvc.perform(get("/api/users/{id}", user.getId()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void returnsNotFoundWhenDeletingUnknownUser() throws Exception {
+        mockMvc.perform(delete("/api/users/9223372036854775807"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("User 9223372036854775807 was not found"));
     }
 }
