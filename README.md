@@ -6,7 +6,7 @@ CloudDesk is a learning project for building a multi-user collaboration platform
 
 `HTTP request -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
 
-`GET /api/users` lists users, `GET /api/users/{id}` returns one user, and `POST /api/users` creates one. These endpoints return objects containing `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
+`GET /api/users` lists users, `GET /api/users/{id}` returns one user, `POST /api/users` creates one, and `PUT /api/users/{id}` updates one. These endpoints return objects containing `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
 
 ## Run locally
 
@@ -38,6 +38,15 @@ The response is `201 Created` with the new `id` and `name`. Its `Location` heade
 
 Blank names, malformed emails, and values longer than 255 characters receive `400 Bad Request` with field errors. Emails are stored in lowercase; a duplicate email receives `409 Conflict`.
 
+To update an existing user:
+
+```powershell
+$body = @{ name = 'Grace Murray Hopper'; email = 'grace.hopper@example.com' } | ConvertTo-Json
+Invoke-RestMethod -Uri 'http://localhost:8080/api/users/1' -Method Put -ContentType 'application/json' -Body $body
+```
+
+The update returns `200 OK`. A missing id receives `404 Not Found`, and changing the email to one used by another user receives `409 Conflict`. The service performs the update in a transaction: JPA loads a managed entity, `User.update(...)` changes it, and Hibernate sends the SQL update when the repository is flushed.
+
 Run tests with `./mvnw.cmd test`. Tests use an in-memory H2 database, so PostgreSQL does not need to be running for them.
 
 The database URL, username, and password can be overridden with `CLOUDDESK_DB_URL`, `CLOUDDESK_DB_USER`, and `CLOUDDESK_DB_PASSWORD`. `schema.sql` creates the initial table if absent, and Hibernate validates the entity mapping at startup. This bootstrap script is for Phase 1; schema changes will need versioned migrations later.
@@ -50,4 +59,5 @@ The database URL, username, and password can be overridden with `CLOUDDESK_DB_UR
 - `UserRepository` supplies database operations for the `User` entity.
 - `User` maps to the `users` table; `schema.sql` defines that table.
 - `CreateUserRequest` validates incoming JSON; `UserExceptionHandler` formats validation and duplicate-email errors.
+- `UpdateUserRequest` validates replacement values for `PUT /api/users/{id}`.
 - `UserNotFoundException` represents a missing user and is translated into a `404 Not Found` response.
