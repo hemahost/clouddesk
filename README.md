@@ -15,6 +15,14 @@ The next milestone is authentication. Before adding Spring Security, be comforta
 - how HTTP status codes distinguish validation, missing resources, and conflicts;
 - how an integration test follows a request through the full Spring stack.
 
+## Phase 2 status
+
+Step 2.1 is complete: CloudDesk will use server-side session authentication.
+The rationale, endpoint contract, CSRF strategy, and authorization boundary are
+recorded in [`docs/architecture/001-session-authentication.md`](docs/architecture/001-session-authentication.md).
+No security behavior has been enabled yet. Step 2.2 will add password storage
+with the first authentication database migration.
+
 ## Current request flow
 
 `HTTP request -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
