@@ -2,6 +2,19 @@
 
 CloudDesk is a learning project for building a multi-user collaboration platform with Java 21, Spring Boot, and PostgreSQL. Phase 1 follows a Users request through the backend.
 
+## Phase 1 status
+
+Phase 1 is complete. It provides a production-shaped vertical slice for users: REST endpoints, request and response DTOs, validation, service transactions, JPA persistence, PostgreSQL schema migrations, consistent error responses, pagination, and integration tests.
+
+The next milestone is authentication. Before adding Spring Security, be comfortable explaining:
+
+- why the controller handles HTTP concerns while the service owns application rules;
+- why entities are persisted internally but DTOs define the public API contract;
+- how `@Transactional` creates a unit of work and how Hibernate flushes entity changes;
+- why Flyway changes the schema while Hibernate only validates it;
+- how HTTP status codes distinguish validation, missing resources, and conflicts;
+- how an integration test follows a request through the full Spring stack.
+
 ## Current request flow
 
 `HTTP request -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
@@ -89,6 +102,7 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `UserRepository` supplies database operations for the `User` entity.
 - `UserPageResponse` defines the stable JSON contract for paginated user lists.
 - `User` maps to the `users` table; Flyway migration V1 defines that table.
-- `CreateUserRequest` validates incoming JSON; `UserExceptionHandler` formats validation and duplicate-email errors.
+- `CreateUserRequest` validates incoming JSON; `UserExceptionHandler` formats user-specific errors such as duplicate emails.
 - `UpdateUserRequest` validates replacement values for `PUT /api/users/{id}`.
 - `UserNotFoundException` represents a missing user and is translated into a `404 Not Found` response.
+- `ApiExceptionHandler` provides shared `400 Bad Request` responses for validation, malformed JSON, and invalid parameter types.
