@@ -17,11 +17,15 @@ The next milestone is authentication. Before adding Spring Security, be comforta
 
 ## Phase 2 status
 
-Step 2.1 is complete: CloudDesk will use server-side session authentication.
+Steps 2.1 and 2.2 are complete: CloudDesk will use server-side session authentication,
+and Flyway V2 adds password-hash storage to the users table.
 The rationale, endpoint contract, CSRF strategy, and authorization boundary are
 recorded in [`docs/architecture/001-session-authentication.md`](docs/architecture/001-session-authentication.md).
-No security behavior has been enabled yet. Step 2.2 will add password storage
-with the first authentication database migration.
+The password column temporarily accepts `NULL` so existing Phase 1 users and the
+current creation endpoint continue to work. Registration will always provide a
+hash, and a later migration will enforce `NOT NULL` after unrestricted user
+creation is removed. No authentication behavior has been enabled yet. Step 2.3
+will implement account registration and password hashing.
 
 ## Current request flow
 
@@ -92,7 +96,7 @@ The database URL, username, and password can be overridden with `CLOUDDESK_DB_UR
 
 Flyway owns the database schema. On startup it reads versioned scripts from `src/main/resources/db/migration`, applies migrations that have not run, and records them in `flyway_schema_history`. Hibernate then validates that the Java entities match the migrated schema.
 
-`V1__create_users_table.sql` creates the initial users table. Never edit a migration after it has been applied to a shared database. Add a new migration such as `V2__add_user_status.sql` for every later schema change.
+`V1__create_users_table.sql` creates the initial users table, and `V2__add_password_hash_to_users.sql` adds transitional password storage for authentication. Never edit a migration after it has been applied to a shared database. Add a new migration for every later schema change.
 
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
