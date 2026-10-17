@@ -21,6 +21,7 @@ public class UserService {
         this.userRepository = userRepository;
     }
 
+    @Transactional(readOnly = true)
     public UserPageResponse getUsers(int page, int size, String sortBy, String direction) {
         if (page < 0) {
             throw new InvalidUserPageException("Page must be zero or greater");
@@ -43,48 +44,61 @@ public class UserService {
         return UserPageResponse.from(userRepository.findAll(pageRequest));
     }
 
+    @Transactional(readOnly = true)
     public UserResponse getUser(Long id) {
-        return userRepository.findById(id)
-                .map(UserResponse::from)
-                .orElseThrow(() -> new UserNotFoundException(id));
+        return UserResponse.from(findUser(id));
     }
 
+    @Transactional
     public UserResponse createUser(CreateUserRequest request) {
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
-        try {
-            User saved = userRepository.saveAndFlush(new User(request.name().trim(), email));
-            return UserResponse.from(saved);
-        } catch (DataIntegrityViolationException exception) {
-            if (isUniqueViolation(exception)) {
-                throw new DuplicateEmailException();
-            }
-            throw exception;
-        }
+        User user = new User(normalizeName(request.name()), normalizeEmail(request.email()));
+        return saveAndMap(user);
     }
 
     @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
-        User user = userRepository.findById(id)
-                .orElseThrow(() -> new UserNotFoundException(id));
-        String email = request.email().trim().toLowerCase(Locale.ROOT);
-        user.update(request.name().trim(), email);
+        User user = findUser(id);
+        user.update(normalizeName(request.name()), normalizeEmail(request.email()));
 
         try {
             userRepository.flush();
             return UserResponse.from(user);
         } catch (DataIntegrityViolationException exception) {
-            if (isUniqueViolation(exception)) {
-                throw new DuplicateEmailException();
-            }
-            throw exception;
+            throw translateIntegrityViolation(exception);
         }
     }
 
     @Transactional
     public void deleteUser(Long id) {
-        User user = userRepository.findById(id)
+        userRepository.delete(findUser(id));
+    }
+
+    private User findUser(Long id) {
+        return userRepository.findById(id)
                 .orElseThrow(() -> new UserNotFoundException(id));
-        userRepository.delete(user);
+    }
+
+    private UserResponse saveAndMap(User user) {
+        try {
+            return UserResponse.from(userRepository.saveAndFlush(user));
+        } catch (DataIntegrityViolationException exception) {
+            throw translateIntegrityViolation(exception);
+        }
+    }
+
+    private String normalizeName(String name) {
+        return name.trim();
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private RuntimeException translateIntegrityViolation(DataIntegrityViolationException exception) {
+        if (isUniqueViolation(exception)) {
+            return new DuplicateEmailException();
+        }
+        return exception;
     }
 
     private boolean isUniqueViolation(Throwable exception) {

@@ -82,10 +82,31 @@ class UserControllerIntegrationTests {
                                 {"name":" ","email":"not-an-email"}
                                 """))
                 .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Invalid request data"))
                 .andExpect(jsonPath("$.fieldErrors.name").exists())
                 .andExpect(jsonPath("$.fieldErrors.email").exists());
 
         assertEquals(countBefore, userRepository.count());
+    }
+
+    @Test
+    void rejectsMalformedJson() throws Exception {
+        mockMvc.perform(post("/api/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Incomplete request\""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Malformed JSON request"));
+    }
+
+    @Test
+    void rejectsParametersWithWrongTypes() throws Exception {
+        mockMvc.perform(get("/api/users/not-a-number"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Parameter 'id' has an invalid value"));
+
+        mockMvc.perform(get("/api/users").param("page", "not-a-number"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Parameter 'page' has an invalid value"));
     }
 
     @Test
