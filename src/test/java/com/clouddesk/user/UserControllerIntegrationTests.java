@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -41,6 +43,8 @@ class UserControllerIntegrationTests {
     @Test
     void createsUser() throws Exception {
         MvcResult result = mockMvc.perform(post("/api/users")
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"  Grace Hopper  ","email":"GRACE@EXAMPLE.COM"}
@@ -55,7 +59,7 @@ class UserControllerIntegrationTests {
         String location = result.getResponse().getHeader("Location");
         assertNotNull(location);
         assertTrue(location.startsWith("/api/users/"));
-        mockMvc.perform(get(location))
+        mockMvc.perform(get(location).with(user("test@example.com")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Grace Hopper"))
                 .andExpect(jsonPath("$.email").doesNotExist());
@@ -67,7 +71,7 @@ class UserControllerIntegrationTests {
 
     @Test
     void returnsNotFoundForUnknownUser() throws Exception {
-        mockMvc.perform(get("/api/users/9223372036854775807"))
+        mockMvc.perform(get("/api/users/9223372036854775807").with(user("test@example.com")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("User 9223372036854775807 was not found"));
     }
@@ -77,6 +81,8 @@ class UserControllerIntegrationTests {
         long countBefore = userRepository.count();
 
         mockMvc.perform(post("/api/users")
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":" ","email":"not-an-email"}
@@ -92,6 +98,8 @@ class UserControllerIntegrationTests {
     @Test
     void rejectsMalformedJson() throws Exception {
         mockMvc.perform(post("/api/users")
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Incomplete request\""))
                 .andExpect(status().isBadRequest())
@@ -100,11 +108,13 @@ class UserControllerIntegrationTests {
 
     @Test
     void rejectsParametersWithWrongTypes() throws Exception {
-        mockMvc.perform(get("/api/users/not-a-number"))
+        mockMvc.perform(get("/api/users/not-a-number").with(user("test@example.com")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Parameter 'id' has an invalid value"));
 
-        mockMvc.perform(get("/api/users").param("page", "not-a-number"))
+        mockMvc.perform(get("/api/users")
+                        .with(user("test@example.com"))
+                        .param("page", "not-a-number"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Parameter 'page' has an invalid value"));
     }
@@ -112,6 +122,8 @@ class UserControllerIntegrationTests {
     @Test
     void rejectsDuplicateEmailIgnoringCase() throws Exception {
         mockMvc.perform(post("/api/users")
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"First User","email":"DUPLICATE@EXAMPLE.COM"}
@@ -119,6 +131,8 @@ class UserControllerIntegrationTests {
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/users")
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Second User","email":"duplicate@example.com"}
@@ -136,6 +150,8 @@ class UserControllerIntegrationTests {
         User user = userRepository.saveAndFlush(new User("Old Name", "old@example.com"));
 
         mockMvc.perform(put("/api/users/{id}", user.getId())
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"  New Name  ","email":"NEW@EXAMPLE.COM"}
@@ -155,6 +171,8 @@ class UserControllerIntegrationTests {
         User user = userRepository.saveAndFlush(new User("Original Name", "original@example.com"));
 
         mockMvc.perform(put("/api/users/{id}", user.getId())
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":" ","email":"not-an-email"}
@@ -171,6 +189,8 @@ class UserControllerIntegrationTests {
     @Test
     void returnsNotFoundWhenUpdatingUnknownUser() throws Exception {
         mockMvc.perform(put("/api/users/9223372036854775807")
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Unknown User","email":"unknown@example.com"}
@@ -185,6 +205,8 @@ class UserControllerIntegrationTests {
         User second = userRepository.saveAndFlush(new User("Second User", "second@example.com"));
 
         mockMvc.perform(put("/api/users/{id}", second.getId())
+                        .with(user("test@example.com"))
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"Second User","email":"FIRST@EXAMPLE.COM"}
@@ -200,17 +222,21 @@ class UserControllerIntegrationTests {
     void deletesUser() throws Exception {
         User user = userRepository.saveAndFlush(new User("Delete Me", "delete@example.com"));
 
-        mockMvc.perform(delete("/api/users/{id}", user.getId()))
+        mockMvc.perform(delete("/api/users/{id}", user.getId())
+                        .with(user("test@example.com"))
+                        .with(csrf()))
                 .andExpect(status().isNoContent());
 
         assertFalse(userRepository.existsById(user.getId()));
-        mockMvc.perform(get("/api/users/{id}", user.getId()))
+        mockMvc.perform(get("/api/users/{id}", user.getId()).with(user("test@example.com")))
                 .andExpect(status().isNotFound());
     }
 
     @Test
     void returnsNotFoundWhenDeletingUnknownUser() throws Exception {
-        mockMvc.perform(delete("/api/users/9223372036854775807"))
+        mockMvc.perform(delete("/api/users/9223372036854775807")
+                        .with(user("test@example.com"))
+                        .with(csrf()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("User 9223372036854775807 was not found"));
     }
@@ -223,6 +249,7 @@ class UserControllerIntegrationTests {
                 new User("Bob", "bob@example.com")));
 
         mockMvc.perform(get("/api/users")
+                        .with(user("test@example.com"))
                         .param("page", "0")
                         .param("size", "2")
                         .param("sortBy", "name")
@@ -239,6 +266,7 @@ class UserControllerIntegrationTests {
                 .andExpect(jsonPath("$.last").value(false));
 
         mockMvc.perform(get("/api/users")
+                        .with(user("test@example.com"))
                         .param("page", "1")
                         .param("size", "2")
                         .param("sortBy", "name")
@@ -251,19 +279,27 @@ class UserControllerIntegrationTests {
 
     @Test
     void rejectsInvalidPaginationParameters() throws Exception {
-        mockMvc.perform(get("/api/users").param("page", "-1"))
+        mockMvc.perform(get("/api/users")
+                        .with(user("test@example.com"))
+                        .param("page", "-1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Page must be zero or greater"));
 
-        mockMvc.perform(get("/api/users").param("size", "101"))
+        mockMvc.perform(get("/api/users")
+                        .with(user("test@example.com"))
+                        .param("size", "101"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Size must be between 1 and 100"));
 
-        mockMvc.perform(get("/api/users").param("sortBy", "email"))
+        mockMvc.perform(get("/api/users")
+                        .with(user("test@example.com"))
+                        .param("sortBy", "email"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("sortBy must be id or name"));
 
-        mockMvc.perform(get("/api/users").param("direction", "sideways"))
+        mockMvc.perform(get("/api/users")
+                        .with(user("test@example.com"))
+                        .param("direction", "sideways"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("Direction must be asc or desc"));
     }
