@@ -6,7 +6,7 @@ CloudDesk is a learning project for building a multi-user collaboration platform
 
 `HTTP request -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
 
-`GET /api/users` lists users, `GET /api/users/{id}` returns one user, `POST /api/users` creates one, and `PUT /api/users/{id}` updates one. These endpoints return objects containing `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
+`GET /api/users` lists users, `GET /api/users/{id}` returns one user, `POST /api/users` creates one, `PUT /api/users/{id}` updates one, and `DELETE /api/users/{id}` deletes one. Read and write responses contain `id` and `name`; email is stored in the database but is not exposed by these unauthenticated responses.
 
 ## Run locally
 
@@ -46,6 +46,14 @@ Invoke-RestMethod -Uri 'http://localhost:8080/api/users/1' -Method Put -ContentT
 ```
 
 The update returns `200 OK`. A missing id receives `404 Not Found`, and changing the email to one used by another user receives `409 Conflict`. The service performs the update in a transaction: JPA loads a managed entity, `User.update(...)` changes it, and Hibernate sends the SQL update when the repository is flushed.
+
+To delete a user:
+
+```powershell
+Invoke-WebRequest -Uri 'http://localhost:8080/api/users/1' -Method Delete
+```
+
+A successful deletion returns `204 No Content` because the deleted resource has no response representation. Deleting an unknown id returns `404 Not Found`. The service loads and deletes the user in one transaction.
 
 Run tests with `./mvnw.cmd test`. Tests use an in-memory H2 database, so PostgreSQL does not need to be running for them.
 
