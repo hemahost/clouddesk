@@ -47,6 +47,22 @@ public class OrganizationService {
     }
 
     @Transactional
+    public OrganizationResponse updateOrganization(
+            Long callerId,
+            Long organizationId,
+            UpdateOrganizationRequest request) {
+        OrganizationMembership ownerMembership = requireOwner(organizationId, callerId);
+        ownerMembership.getOrganization().updateName(request.name().trim());
+        return OrganizationResponse.from(ownerMembership);
+    }
+
+    @Transactional
+    public void deleteOrganization(Long callerId, Long organizationId) {
+        requireOwner(organizationId, callerId);
+        organizationRepository.deleteWithMemberships(organizationId);
+    }
+
+    @Transactional
     public OrganizationMemberResponse addMember(
             Long callerId,
             Long organizationId,

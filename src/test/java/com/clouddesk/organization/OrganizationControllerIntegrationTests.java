@@ -538,6 +538,96 @@ class OrganizationControllerIntegrationTests {
                 .getRole());
     }
 
+    @Test
+    void ownerRenamesOrganization() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "Old Name");
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"  New Company Name  "}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(organizationId))
+                .andExpect(jsonPath("$.name").value("New Company Name"))
+                .andExpect(jsonPath("$.role").value("OWNER"));
+
+        assertEquals("New Company Name", organizationRepository.findById(organizationId)
+                .orElseThrow()
+                .getName());
+    }
+
+    @Test
+    void ownerDeletesOrganizationAndMemberships() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "Delete Company");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}", organizationId)
+                        .session(ownerSession)
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertEquals(0, organizationRepository.count());
+        assertEquals(0, membershipRepository.count());
+        assertEquals(2, userRepository.count());
+    }
+
+    @Test
+    void nonOwnerCannotRenameOrDeleteOrganization() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "Protected Company");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        MockHttpSession memberSession = login(member.getEmail());
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}", organizationId)
+                        .session(memberSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Forbidden Rename"}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}", organizationId)
+                        .session(memberSession)
+                        .with(csrf()))
+                .andExpect(status().isForbidden());
+
+        assertEquals("Protected Company", organizationRepository.findById(organizationId)
+                .orElseThrow()
+                .getName());
+    }
+
+    @Test
+    void rejectsBlankOrganizationRename() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "Original Name");
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":" "}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists());
+
+        assertEquals("Original Name", organizationRepository.findById(organizationId)
+                .orElseThrow()
+                .getName());
+    }
+
     private User saveUser(String name, String email) {
         return userRepository.saveAndFlush(new User(name, email, PASSWORD_HASH));
     }

@@ -44,6 +44,22 @@ public class OrganizationController {
         return organizationService.getOrganizations(principal.id());
     }
 
+    @PatchMapping("/{organizationId}")
+    public OrganizationResponse updateOrganization(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId,
+            @Valid @RequestBody UpdateOrganizationRequest request) {
+        return organizationService.updateOrganization(principal.id(), organizationId, request);
+    }
+
+    @DeleteMapping("/{organizationId}")
+    public ResponseEntity<Void> deleteOrganization(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId) {
+        organizationService.deleteOrganization(principal.id(), organizationId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{organizationId}/members")
     public ResponseEntity<OrganizationMemberResponse> addMember(
             @AuthenticationPrincipal CloudDeskUserPrincipal principal,
