@@ -67,17 +67,26 @@ Atomic ownership transfer, organization lifecycle, and invitation security are
 recorded in [`docs/architecture/005-ownership-transfer.md`](docs/architecture/005-ownership-transfer.md),
 [`docs/architecture/006-organization-lifecycle.md`](docs/architecture/006-organization-lifecycle.md),
 and [`docs/architecture/007-organization-invitations.md`](docs/architecture/007-organization-invitations.md).
-Phase 4 can now build teams and projects inside this established tenant boundary.
+Phase 4 builds teams and projects inside this established tenant boundary.
 
 ## Phase 4 status
 
-The first Phase 4 milestone is complete. Teams belong to one organization;
-`OWNER` and `ADMIN` memberships can create them, while every organization member
-can list them. Team names are case-insensitively unique inside an organization,
-and organization deletion cascades to its teams. Team membership, updates,
-deletion, and projects remain later Phase 4 milestones. The modeling and
-authorization choices are recorded in
-[`docs/architecture/008-organization-teams.md`](docs/architecture/008-organization-teams.md).
+Phase 4 is complete. Teams belong to one organization; `OWNER` and `ADMIN`
+memberships can create, rename, delete, and manage their rosters, while every
+organization member can list teams and view team members. Team membership depends
+on organization membership, so removing an organization member automatically
+removes their team memberships.
+
+Projects belong to one organization and can optionally be assigned to a team.
+Organization members can list and view projects, while `OWNER` and `ADMIN`
+memberships create, update, archive, restore, and delete them. Deleting a team
+keeps its projects and clears their team assignment; deleting the organization
+cascades to all its teams, team memberships, and projects.
+
+The Phase 4 decisions are recorded in
+[`docs/architecture/008-organization-teams.md`](docs/architecture/008-organization-teams.md),
+[`docs/architecture/009-team-lifecycle-and-membership.md`](docs/architecture/009-team-lifecycle-and-membership.md),
+and [`docs/architecture/010-organization-projects.md`](docs/architecture/010-organization-projects.md).
 
 ## Current request flow
 
@@ -346,6 +355,14 @@ V6 creates `teams`. Every team references one organization, a normalized name ke
 prevents case-insensitive duplicates within that organization, and organization
 deletion cascades to its teams.
 
+V7 creates `team_memberships`. Each row references an existing team and
+organization membership; either parent deletion cascades to the team membership.
+
+V8 creates `projects`. Projects belong to organizations, optionally reference a
+team, support `ACTIVE` and `ARCHIVED` states, and use a normalized key for unique
+names per organization. Organization deletion cascades, while team deletion sets
+the optional assignment to `NULL`.
+
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
 ```powershell
@@ -387,6 +404,10 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `OrganizationInvitationService` creates hashed invitation credentials and accepts them transactionally.
 - `InvitationTokenService` generates cryptographically random tokens and hashes them with SHA-256.
 - `OrganizationInvitation` maps pending invitations created by Flyway V5.
-- `TeamController` exposes organization-scoped team creation and listing.
-- `TeamService` applies organization membership and manager authorization rules.
+- `TeamController` exposes organization-scoped team lifecycle and roster endpoints.
+- `TeamService` applies organization membership and manager authorization rules for team lifecycle operations.
 - `Team` maps organization-owned teams created by Flyway V6.
+- `TeamMembershipService` manages team rosters backed by organization memberships.
+- `ProjectController` exposes organization-scoped project lifecycle endpoints.
+- `ProjectService` enforces project authorization, team assignment, and status transitions.
+- `Project` maps organization-owned work containers created by Flyway V8.
