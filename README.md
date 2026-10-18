@@ -39,7 +39,7 @@ rules on that foundation.
 
 ## Phase 3 status
 
-The first two Phase 3 milestones are complete. An authenticated user can create an
+Phase 3 is complete. An authenticated user can create an
 organization and list only organizations they belong to. Creation automatically
 adds the creator as an `OWNER` in the same database transaction. The explicit
 membership entity supports `OWNER`, `ADMIN`, and `MEMBER` roles without using a
@@ -52,14 +52,22 @@ membership for the requested organization on every operation, so a user's role
 can differ across organizations and removal takes effect immediately. Outsiders
 receive `403 Forbidden` without learning whether a requested organization exists.
 
+Owners can rename or delete their organizations and atomically transfer ownership
+to another member. The previous owner becomes an `ADMIN`. Owners may also create,
+list, and revoke seven-day invitations for people who have not registered yet.
+The matching authenticated user accepts an invitation to create their membership.
+
 The modeling rationale and current boundaries are recorded in
 [`docs/architecture/002-organization-memberships.md`](docs/architecture/002-organization-memberships.md),
 and the authorization decision is recorded in
 [`docs/architecture/003-membership-authorization.md`](docs/architecture/003-membership-authorization.md).
 Role and removal invariants are recorded in
 [`docs/architecture/004-membership-lifecycle.md`](docs/architecture/004-membership-lifecycle.md).
-Invitations, ownership transfer, organization updates, and organization deletion
-have not been added yet.
+Atomic ownership transfer, organization lifecycle, and invitation security are
+recorded in [`docs/architecture/005-ownership-transfer.md`](docs/architecture/005-ownership-transfer.md),
+[`docs/architecture/006-organization-lifecycle.md`](docs/architecture/006-organization-lifecycle.md),
+and [`docs/architecture/007-organization-invitations.md`](docs/architecture/007-organization-invitations.md).
+Phase 4 can now build teams and projects inside this established tenant boundary.
 
 ## Current request flow
 
@@ -160,7 +168,7 @@ Invoke-RestMethod `
 ```
 
 The add operation returns `201 Created`. Only `ADMIN` and `MEMBER` can be assigned
-here; ownership transfer will be a separate operation. Listing returns each
+here. Listing returns each
 member's user ID, name, email, organization role, and join time, ordered by name.
 
 An owner can change a non-owner member's role or remove that member using the
@@ -179,8 +187,50 @@ Invoke-WebRequest `
 ```
 
 Role changes return the updated directory entry. Removal returns `204 No Content`.
-These endpoints reject attempts to alter the owner; ownership transfer requires a
-future dedicated operation.
+These endpoints reject attempts to alter the owner.
+
+Ownership transfer promotes an existing member and demotes the caller to `ADMIN`
+in one transaction:
+
+```powershell
+$transferBody = @{ newOwnerUserId = 2 } | ConvertTo-Json
+Invoke-RestMethod `
+    -Uri 'http://localhost:8080/api/organizations/{organizationId}/ownership-transfer' `
+    -Method Post -WebSession $session -Headers $headers `
+    -ContentType 'application/json' -Body $transferBody
+```
+
+Owners rename with `PATCH /api/organizations/{organizationId}` and delete with
+`DELETE /api/organizations/{organizationId}`. Deletion returns `204 No Content`
+and database cascades remove memberships and pending invitations.
+
+Create and list pending invitations under an organization:
+
+```powershell
+$invitationBody = @{
+    email = 'new.member@example.com'
+    role = 'MEMBER'
+} | ConvertTo-Json
+$createdInvitation = Invoke-RestMethod `
+    -Uri 'http://localhost:8080/api/organizations/{organizationId}/invitations' `
+    -Method Post -WebSession $session -Headers $headers `
+    -ContentType 'application/json' -Body $invitationBody
+
+Invoke-RestMethod `
+    -Uri 'http://localhost:8080/api/organizations/{organizationId}/invitations' `
+    -WebSession $session
+```
+
+The raw token is returned only in `$createdInvitation.token`; PostgreSQL stores
+only its SHA-256 hash. After registering and logging in with the invited email,
+the invitee accepts it with their own session and CSRF token:
+
+```powershell
+$acceptBody = @{ token = $createdInvitation.token } | ConvertTo-Json
+Invoke-RestMethod -Uri 'http://localhost:8080/api/invitations/accept' `
+    -Method Post -WebSession $inviteeSession -Headers $inviteeHeaders `
+    -ContentType 'application/json' -Body $acceptBody
+```
 
 When finished, use the current session and CSRF token to log out:
 
@@ -278,6 +328,10 @@ references to users and organizations, a unique constraint prevents duplicate
 memberships, and a check constraint limits stored roles to `OWNER`, `ADMIN`, or
 `MEMBER`.
 
+V5 creates `organization_invitations`. Unique constraints prevent duplicate
+pending invitations and token hashes, role checks permit only `ADMIN` or `MEMBER`,
+and foreign keys define organization deletion and inviter-deletion behavior.
+
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
 ```powershell
@@ -308,10 +362,14 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `CloudDeskUserDetailsService` loads registered accounts by normalized email.
 - `CloudDeskUserPrincipal` represents the authenticated CloudDesk identity without exposing its stored hash as a data property.
 - `ApiSecurityErrorHandler` returns problem-detail JSON for filter-chain `401` and `403` failures.
-- `OrganizationController` exposes authenticated organization creation and listing.
-- `OrganizationService` creates the organization and owner membership in one transaction.
+- `OrganizationController` exposes organization, membership, ownership, and invitation administration.
+- `OrganizationService` owns organization and membership transaction rules.
+- `OrganizationAccessService` centralizes organization-scoped member and owner checks.
 - `AddOrganizationMemberRequest` validates the target email and requested role.
 - `OrganizationMemberResponse` defines the organization directory entry returned by the API.
 - `OrganizationMembership` is an explicit relationship entity carrying role and join time.
 - `OrganizationMembershipRepository` scopes organization and member queries by organization and user IDs.
 - `UpdateOrganizationMemberRoleRequest` validates role-change requests.
+- `OrganizationInvitationService` creates hashed invitation credentials and accepts them transactionally.
+- `InvitationTokenService` generates cryptographically random tokens and hashes them with SHA-256.
+- `OrganizationInvitation` maps pending invitations created by Flyway V5.

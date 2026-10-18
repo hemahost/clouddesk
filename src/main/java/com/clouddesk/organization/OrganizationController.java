@@ -23,9 +23,13 @@ import com.clouddesk.auth.CloudDeskUserPrincipal;
 public class OrganizationController {
 
     private final OrganizationService organizationService;
+    private final OrganizationInvitationService invitationService;
 
-    public OrganizationController(OrganizationService organizationService) {
+    public OrganizationController(
+            OrganizationService organizationService,
+            OrganizationInvitationService invitationService) {
         this.organizationService = organizationService;
+        this.invitationService = invitationService;
     }
 
     @PostMapping
@@ -105,5 +109,34 @@ public class OrganizationController {
             @PathVariable Long organizationId,
             @Valid @RequestBody TransferOrganizationOwnershipRequest request) {
         return organizationService.transferOwnership(principal.id(), organizationId, request);
+    }
+
+    @PostMapping("/{organizationId}/invitations")
+    public ResponseEntity<CreatedOrganizationInvitationResponse> createInvitation(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId,
+            @Valid @RequestBody CreateOrganizationInvitationRequest request) {
+        CreatedOrganizationInvitationResponse created = invitationService.createInvitation(
+                principal.id(), organizationId, request);
+        return ResponseEntity
+                .created(URI.create("/api/organizations/%d/invitations/%d"
+                        .formatted(organizationId, created.invitation().id())))
+                .body(created);
+    }
+
+    @GetMapping("/{organizationId}/invitations")
+    public List<OrganizationInvitationResponse> getInvitations(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId) {
+        return invitationService.getInvitations(principal.id(), organizationId);
+    }
+
+    @DeleteMapping("/{organizationId}/invitations/{invitationId}")
+    public ResponseEntity<Void> revokeInvitation(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId,
+            @PathVariable Long invitationId) {
+        invitationService.revokeInvitation(principal.id(), organizationId, invitationId);
+        return ResponseEntity.noContent().build();
     }
 }

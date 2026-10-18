@@ -17,14 +17,17 @@ public class OrganizationService {
 
     private final OrganizationRepository organizationRepository;
     private final OrganizationMembershipRepository membershipRepository;
+    private final OrganizationAccessService organizationAccessService;
     private final UserService userService;
 
     public OrganizationService(
             OrganizationRepository organizationRepository,
             OrganizationMembershipRepository membershipRepository,
+            OrganizationAccessService organizationAccessService,
             UserService userService) {
         this.organizationRepository = organizationRepository;
         this.membershipRepository = membershipRepository;
+        this.organizationAccessService = organizationAccessService;
         this.userService = userService;
     }
 
@@ -51,14 +54,14 @@ public class OrganizationService {
             Long callerId,
             Long organizationId,
             UpdateOrganizationRequest request) {
-        OrganizationMembership ownerMembership = requireOwner(organizationId, callerId);
+        OrganizationMembership ownerMembership = organizationAccessService.requireOwner(organizationId, callerId);
         ownerMembership.getOrganization().updateName(request.name().trim());
         return OrganizationResponse.from(ownerMembership);
     }
 
     @Transactional
     public void deleteOrganization(Long callerId, Long organizationId) {
-        requireOwner(organizationId, callerId);
+        organizationAccessService.requireOwner(organizationId, callerId);
         organizationRepository.deleteWithMemberships(organizationId);
     }
 
@@ -67,7 +70,7 @@ public class OrganizationService {
             Long callerId,
             Long organizationId,
             AddOrganizationMemberRequest request) {
-        OrganizationMembership callerMembership = requireOwner(organizationId, callerId);
+        OrganizationMembership callerMembership = organizationAccessService.requireOwner(organizationId, callerId);
         if (request.role() == MembershipRole.OWNER) {
             throw new InvalidMembershipRoleException();
         }
@@ -96,7 +99,7 @@ public class OrganizationService {
 
     @Transactional(readOnly = true)
     public List<OrganizationMemberResponse> getMembers(Long callerId, Long organizationId) {
-        requireMembership(organizationId, callerId);
+        organizationAccessService.requireMember(organizationId, callerId);
         return membershipRepository.findAllByOrganization_IdOrderByUser_NameAsc(organizationId).stream()
                 .map(OrganizationMemberResponse::from)
                 .toList();
@@ -108,12 +111,12 @@ public class OrganizationService {
             Long organizationId,
             Long memberUserId,
             UpdateOrganizationMemberRoleRequest request) {
-        requireOwner(organizationId, callerId);
+        organizationAccessService.requireOwner(organizationId, callerId);
         if (request.role() == MembershipRole.OWNER) {
             throw new InvalidMembershipRoleException();
         }
 
-        OrganizationMembership membership = getMembership(organizationId, memberUserId);
+        OrganizationMembership membership = organizationAccessService.getMembership(organizationId, memberUserId);
         rejectOwnerMutation(membership);
         membership.updateRole(request.role());
         return OrganizationMemberResponse.from(membership);
@@ -121,8 +124,8 @@ public class OrganizationService {
 
     @Transactional
     public void removeMember(Long callerId, Long organizationId, Long memberUserId) {
-        requireOwner(organizationId, callerId);
-        OrganizationMembership membership = getMembership(organizationId, memberUserId);
+        organizationAccessService.requireOwner(organizationId, callerId);
+        OrganizationMembership membership = organizationAccessService.getMembership(organizationId, memberUserId);
         rejectOwnerMutation(membership);
         membershipRepository.delete(membership);
     }
@@ -160,24 +163,6 @@ public class OrganizationService {
         if (membershipRepository.existsByUser_IdAndRole(userId, MembershipRole.OWNER)) {
             throw new OrganizationOwnershipException();
         }
-    }
-
-    private OrganizationMembership requireMembership(Long organizationId, Long userId) {
-        return membershipRepository.findByOrganization_IdAndUser_Id(organizationId, userId)
-                .orElseThrow(() -> new AccessDeniedException("Organization membership is required"));
-    }
-
-    private OrganizationMembership requireOwner(Long organizationId, Long userId) {
-        OrganizationMembership membership = requireMembership(organizationId, userId);
-        if (membership.getRole() != MembershipRole.OWNER) {
-            throw new AccessDeniedException("Organization ownership is required");
-        }
-        return membership;
-    }
-
-    private OrganizationMembership getMembership(Long organizationId, Long userId) {
-        return membershipRepository.findByOrganization_IdAndUser_Id(organizationId, userId)
-                .orElseThrow(OrganizationMembershipNotFoundException::new);
     }
 
     private void rejectOwnerMutation(OrganizationMembership membership) {
