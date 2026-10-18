@@ -88,6 +88,15 @@ The Phase 4 decisions are recorded in
 [`docs/architecture/009-team-lifecycle-and-membership.md`](docs/architecture/009-team-lifecycle-and-membership.md),
 and [`docs/architecture/010-organization-projects.md`](docs/architecture/010-organization-projects.md).
 
+## Phase 5 status
+
+The first Phase 5 milestone is complete. `OWNER` and `ADMIN` memberships can
+create tasks inside active projects, and every organization member can list a
+project's tasks. New tasks begin as `TODO`, default to `MEDIUM` priority, and are
+returned newest first. Project deletion cascades to its tasks. The task foundation
+is recorded in
+[`docs/architecture/011-project-tasks.md`](docs/architecture/011-project-tasks.md).
+
 ## Current request flow
 
 `HTTP request -> Spring Security filter chain -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
@@ -363,6 +372,10 @@ team, support `ACTIVE` and `ARCHIVED` states, and use a normalized key for uniqu
 names per organization. Organization deletion cascades, while team deletion sets
 the optional assignment to `NULL`.
 
+V9 creates `tasks`. Tasks reference one project with cascading deletion, database
+checks constrain statuses and priorities, and an index supports newest-first
+project task lists.
+
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
 ```powershell
@@ -411,3 +424,6 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `ProjectController` exposes organization-scoped project lifecycle endpoints.
 - `ProjectService` enforces project authorization, team assignment, and status transitions.
 - `Project` maps organization-owned work containers created by Flyway V8.
+- `TaskController` exposes project-scoped task creation and listing.
+- `TaskService` enforces organization authorization and archived-project rules.
+- `Task` maps project-owned work items created by Flyway V9.
