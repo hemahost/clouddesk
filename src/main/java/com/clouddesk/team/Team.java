@@ -70,4 +70,9 @@ public class Team {
     public Instant getCreatedAt() {
         return createdAt;
     }
+
+    public void updateName(String name) {
+        this.name = name.trim();
+        this.nameKey = this.name.toLowerCase(Locale.ROOT);
+    }
 }

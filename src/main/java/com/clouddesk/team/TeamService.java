@@ -17,12 +17,15 @@ public class TeamService {
 
     private final TeamRepository teamRepository;
     private final OrganizationAccessService organizationAccessService;
+    private final TeamAccessService teamAccessService;
 
     public TeamService(
             TeamRepository teamRepository,
-            OrganizationAccessService organizationAccessService) {
+            OrganizationAccessService organizationAccessService,
+            TeamAccessService teamAccessService) {
         this.teamRepository = teamRepository;
         this.organizationAccessService = organizationAccessService;
+        this.teamAccessService = teamAccessService;
     }
 
     @Transactional
@@ -53,6 +56,39 @@ public class TeamService {
         return teamRepository.findAllByOrganization_IdOrderByNameAsc(organizationId).stream()
                 .map(TeamResponse::from)
                 .toList();
+    }
+
+    @Transactional
+    public TeamResponse updateTeam(
+            Long callerId,
+            Long organizationId,
+            Long teamId,
+            UpdateTeamRequest request) {
+        organizationAccessService.requireManager(organizationId, callerId);
+        Team team = teamAccessService.requireTeam(organizationId, teamId);
+        String name = request.name().trim();
+        String nameKey = name.toLowerCase(Locale.ROOT);
+        if (teamRepository.existsByOrganization_IdAndNameKeyAndIdNot(
+                organizationId, nameKey, teamId)) {
+            throw new DuplicateTeamNameException();
+        }
+
+        try {
+            team.updateName(name);
+            teamRepository.flush();
+            return TeamResponse.from(team);
+        } catch (DataIntegrityViolationException exception) {
+            if (isUniqueViolation(exception)) {
+                throw new DuplicateTeamNameException();
+            }
+            throw exception;
+        }
+    }
+
+    @Transactional
+    public void deleteTeam(Long callerId, Long organizationId, Long teamId) {
+        organizationAccessService.requireManager(organizationId, callerId);
+        teamRepository.delete(teamAccessService.requireTeam(organizationId, teamId));
     }
 
     private boolean isUniqueViolation(Throwable exception) {

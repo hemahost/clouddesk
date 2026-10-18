@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -40,6 +41,9 @@ class TeamControllerIntegrationTests {
     private TeamRepository teamRepository;
 
     @Autowired
+    private TeamMembershipRepository teamMembershipRepository;
+
+    @Autowired
     private OrganizationMembershipRepository membershipRepository;
 
     @Autowired
@@ -50,6 +54,7 @@ class TeamControllerIntegrationTests {
 
     @BeforeEach
     void clearDatabase() {
+        teamMembershipRepository.deleteAll();
         teamRepository.deleteAll();
         membershipRepository.deleteAll();
         organizationRepository.deleteAll();
@@ -189,6 +194,182 @@ class TeamControllerIntegrationTests {
         assertEquals(0, organizationRepository.count());
     }
 
+    @Test
+    void adminRenamesTeamAndDuplicateNameIsRejected() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User admin = saveUser("Admin", "admin@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, admin.getEmail(), "ADMIN");
+        long teamId = createTeam(ownerSession, organizationId, "Engineering");
+        createTeam(ownerSession, organizationId, "Operations");
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/teams/{teamId}",
+                        organizationId, teamId)
+                        .session(login(admin.getEmail()))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"  Product Engineering  "}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Product Engineering"));
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/teams/{teamId}",
+                        organizationId, teamId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"operations"}
+                                """))
+                .andExpect(status().isConflict());
+
+        assertEquals("Product Engineering", teamRepository.findById(teamId).orElseThrow().getName());
+    }
+
+    @Test
+    void memberCannotManageTeamsAndManagerCanDeleteTeam() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long teamId = createTeam(ownerSession, organizationId, "Engineering");
+        MockHttpSession memberSession = login(member.getEmail());
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/teams/{teamId}",
+                        organizationId, teamId)
+                        .session(memberSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"name":"Forbidden Rename"}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/teams/{teamId}",
+                        organizationId, teamId)
+                        .session(memberSession)
+                        .with(csrf()))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/teams/{teamId}",
+                        organizationId, teamId)
+                        .session(ownerSession)
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertEquals(0, teamRepository.count());
+    }
+
+    @Test
+    void managerAddsListsAndRemovesTeamMember() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User admin = saveUser("Admin", "admin@example.com");
+        User member = saveUser("Ada Member", "ada@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, admin.getEmail(), "ADMIN");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long teamId = createTeam(ownerSession, organizationId, "Engineering");
+        MockHttpSession adminSession = login(admin.getEmail());
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/teams/{teamId}/members",
+                        organizationId, teamId)
+                        .session(adminSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"userId":%d}
+                                """.formatted(member.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location",
+                        "/api/organizations/%d/teams/%d/members/%d"
+                                .formatted(organizationId, teamId, member.getId())))
+                .andExpect(jsonPath("$.userId").value(member.getId()))
+                .andExpect(jsonPath("$.name").value("Ada Member"))
+                .andExpect(jsonPath("$.organizationRole").value("MEMBER"))
+                .andExpect(jsonPath("$.joinedAt").isNotEmpty());
+
+        mockMvc.perform(get("/api/organizations/{organizationId}/teams/{teamId}/members",
+                        organizationId, teamId)
+                        .session(login(member.getEmail())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].email").value(member.getEmail()));
+
+        mockMvc.perform(delete(
+                        "/api/organizations/{organizationId}/teams/{teamId}/members/{memberUserId}",
+                        organizationId, teamId, member.getId())
+                        .session(adminSession)
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertEquals(0, teamMembershipRepository.count());
+    }
+
+    @Test
+    void rejectsDuplicateOutsiderAndMemberManagedTeamMemberships() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        User outsider = saveUser("Outsider", "outsider@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long teamId = createTeam(ownerSession, organizationId, "Engineering");
+        addTeamMember(ownerSession, organizationId, teamId, member.getId());
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/teams/{teamId}/members",
+                        organizationId, teamId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"userId":%d}
+                                """.formatted(member.getId())))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/teams/{teamId}/members",
+                        organizationId, teamId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"userId":%d}
+                                """.formatted(outsider.getId())))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(delete(
+                        "/api/organizations/{organizationId}/teams/{teamId}/members/{memberUserId}",
+                        organizationId, teamId, member.getId())
+                        .session(login(member.getEmail()))
+                        .with(csrf()))
+                .andExpect(status().isForbidden());
+
+        assertEquals(1, teamMembershipRepository.count());
+    }
+
+    @Test
+    void removingOrganizationMemberCascadesTeamMembership() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long teamId = createTeam(ownerSession, organizationId, "Engineering");
+        addTeamMember(ownerSession, organizationId, teamId, member.getId());
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/members/{memberUserId}",
+                        organizationId, member.getId())
+                        .session(ownerSession)
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertEquals(0, teamMembershipRepository.count());
+        assertEquals(1, teamRepository.count());
+    }
+
     private User saveUser(String name, String email) {
         return userRepository.saveAndFlush(new User(name, email, PASSWORD_HASH));
     }
@@ -239,14 +420,35 @@ class TeamControllerIntegrationTests {
                 .andExpect(status().isCreated());
     }
 
-    private void createTeam(MockHttpSession session, long organizationId, String name) throws Exception {
-        mockMvc.perform(post("/api/organizations/{organizationId}/teams", organizationId)
+    private long createTeam(MockHttpSession session, long organizationId, String name) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/organizations/{organizationId}/teams", organizationId)
                         .session(session)
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"%s"}
                                 """.formatted(name)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String location = result.getResponse().getHeader("Location");
+        assertNotNull(location);
+        return Long.parseLong(location.substring(location.lastIndexOf('/') + 1));
+    }
+
+    private void addTeamMember(
+            MockHttpSession session,
+            long organizationId,
+            long teamId,
+            long userId) throws Exception {
+        mockMvc.perform(post("/api/organizations/{organizationId}/teams/{teamId}/members",
+                        organizationId, teamId)
+                        .session(session)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"userId":%d}
+                                """.formatted(userId)))
                 .andExpect(status().isCreated());
     }
 }

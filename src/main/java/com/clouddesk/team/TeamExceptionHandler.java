@@ -16,4 +16,19 @@ class TeamExceptionHandler {
                 exception.getMessage());
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
+
+    @ExceptionHandler(DuplicateTeamMembershipException.class)
+    ResponseEntity<ProblemDetail> duplicateTeamMembership(DuplicateTeamMembershipException exception) {
+        return problem(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    @ExceptionHandler({TeamNotFoundException.class, TeamMemberNotFoundException.class})
+    ResponseEntity<ProblemDetail> teamResourceNotFound(RuntimeException exception) {
+        return problem(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    private ResponseEntity<ProblemDetail> problem(HttpStatus status, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        return ResponseEntity.status(status).body(problem);
+    }
 }
