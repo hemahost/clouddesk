@@ -238,6 +238,179 @@ class TaskControllerIntegrationTests {
         assertEquals(0, taskRepository.count());
     }
 
+    @Test
+    void createsAssignedTaskWithDueDateAndMemberGetsIt() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long projectId = createProject(ownerSession, organizationId, "Customer Portal");
+
+        MvcResult result = mockMvc.perform(post(taskCollectionPath(), organizationId, projectId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "title":"Prepare demo",
+                                  "priority":"HIGH",
+                                  "assigneeUserId":%d,
+                                  "dueDate":"2026-11-01"
+                                }
+                                """.formatted(member.getId())))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.assignee.id").value(member.getId()))
+                .andExpect(jsonPath("$.assignee.name").value("Member"))
+                .andExpect(jsonPath("$.dueDate").value("2026-11-01"))
+                .andExpect(jsonPath("$.version").value(0))
+                .andReturn();
+        long taskId = idFromLocation(result);
+
+        mockMvc.perform(get(taskCollectionPath() + "/{taskId}", organizationId, projectId, taskId)
+                        .session(login(member.getEmail())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(taskId))
+                .andExpect(jsonPath("$.assignee.email").value(member.getEmail()));
+    }
+
+    @Test
+    void updatesTaskDetailsAndRejectsStaleVersion() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long projectId = createProject(ownerSession, organizationId, "Customer Portal");
+        long taskId = createTask(ownerSession, organizationId, projectId, "Original", "LOW");
+
+        String updateBody = """
+                {
+                  "title":"  Updated task  ",
+                  "description":"  Ready for review  ",
+                  "priority":"HIGH",
+                  "assigneeUserId":%d,
+                  "dueDate":"2026-12-15",
+                  "version":0
+                }
+                """.formatted(member.getId());
+
+        mockMvc.perform(patch(taskCollectionPath() + "/{taskId}", organizationId, projectId, taskId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateBody))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Updated task"))
+                .andExpect(jsonPath("$.description").value("Ready for review"))
+                .andExpect(jsonPath("$.priority").value("HIGH"))
+                .andExpect(jsonPath("$.assignee.id").value(member.getId()))
+                .andExpect(jsonPath("$.dueDate").value("2026-12-15"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        mockMvc.perform(patch(taskCollectionPath() + "/{taskId}", organizationId, projectId, taskId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateBody))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(
+                        "Task was changed by another request; reload it and try again"));
+    }
+
+    @Test
+    void changesStatusAndFiltersProjectTasks() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long projectId = createProject(ownerSession, organizationId, "Customer Portal");
+        long matchingTaskId = createAssignedTask(
+                ownerSession, organizationId, projectId, "Matching task", "LOW", member.getId());
+        createTask(ownerSession, organizationId, projectId, "Other task", "HIGH");
+
+        mockMvc.perform(patch(taskCollectionPath() + "/{taskId}/status",
+                        organizationId, projectId, matchingTaskId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"IN_PROGRESS","version":0}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+                .andExpect(jsonPath("$.version").value(1));
+
+        mockMvc.perform(get(taskCollectionPath(), organizationId, projectId)
+                        .session(login(member.getEmail()))
+                        .param("status", "IN_PROGRESS")
+                        .param("priority", "LOW")
+                        .param("assigneeUserId", member.getId().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(matchingTaskId));
+    }
+
+    @Test
+    void enforcesAssigneeTenantAndNestedTaskBoundaries() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User outsider = saveUser("Outsider", "outsider@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        long firstProjectId = createProject(ownerSession, organizationId, "First Project");
+        long secondProjectId = createProject(ownerSession, organizationId, "Second Project");
+        long taskId = createTask(ownerSession, organizationId, firstProjectId, "Private task", "MEDIUM");
+
+        mockMvc.perform(post(taskCollectionPath(), organizationId, firstProjectId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Invalid assignment","assigneeUserId":%d}
+                                """.formatted(outsider.getId())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(
+                        "Task assignee must be a member of the organization"));
+
+        mockMvc.perform(get(taskCollectionPath() + "/{taskId}",
+                        organizationId, secondProjectId, taskId)
+                        .session(ownerSession))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void memberCannotMutateAndManagerDeletesCurrentTaskVersion() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        long projectId = createProject(ownerSession, organizationId, "Customer Portal");
+        long taskId = createTask(ownerSession, organizationId, projectId, "Delete me", "MEDIUM");
+        MockHttpSession memberSession = login(member.getEmail());
+
+        mockMvc.perform(patch(taskCollectionPath() + "/{taskId}/status",
+                        organizationId, projectId, taskId)
+                        .session(memberSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"DONE","version":0}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete(taskCollectionPath() + "/{taskId}", organizationId, projectId, taskId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .param("version", "0"))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get(taskCollectionPath() + "/{taskId}", organizationId, projectId, taskId)
+                        .session(ownerSession))
+                .andExpect(status().isNotFound());
+    }
+
     private String taskCollectionPath() {
         return "/api/organizations/{organizationId}/projects/{projectId}/tasks";
     }
@@ -315,6 +488,25 @@ class TaskControllerIntegrationTests {
                         .content("""
                                 {"title":"%s","priority":"%s"}
                                 """.formatted(title, priority)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return idFromLocation(result);
+    }
+
+    private long createAssignedTask(
+            MockHttpSession session,
+            long organizationId,
+            long projectId,
+            String title,
+            String priority,
+            long assigneeUserId) throws Exception {
+        MvcResult result = mockMvc.perform(post(taskCollectionPath(), organizationId, projectId)
+                        .session(session)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"%s","priority":"%s","assigneeUserId":%d}
+                                """.formatted(title, priority, assigneeUserId)))
                 .andExpect(status().isCreated())
                 .andReturn();
         return idFromLocation(result);

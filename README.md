@@ -90,12 +90,14 @@ and [`docs/architecture/010-organization-projects.md`](docs/architecture/010-org
 
 ## Phase 5 status
 
-The first Phase 5 milestone is complete. `OWNER` and `ADMIN` memberships can
-create tasks inside active projects, and every organization member can list a
-project's tasks. New tasks begin as `TODO`, default to `MEDIUM` priority, and are
-returned newest first. Project deletion cascades to its tasks. The task foundation
-is recorded in
-[`docs/architecture/011-project-tasks.md`](docs/architecture/011-project-tasks.md).
+The first two Phase 5 milestones are complete. `OWNER` and `ADMIN` memberships
+manage tasks inside active projects, while every organization member can view
+them. Tasks support statuses, priorities, optional organization-member assignees,
+due dates, filters, and version-based conflict protection. Project deletion
+cascades to its tasks. The decisions are recorded in
+[`docs/architecture/011-project-tasks.md`](docs/architecture/011-project-tasks.md)
+and
+[`docs/architecture/012-task-lifecycle.md`](docs/architecture/012-task-lifecycle.md).
 
 ## Current request flow
 
@@ -376,6 +378,10 @@ V9 creates `tasks`. Tasks reference one project with cascading deletion, databas
 checks constrain statuses and priorities, and an index supports newest-first
 project task lists.
 
+V10 adds optional assignees and due dates to tasks. Assignees reference users and
+are set to `NULL` if the user is deleted. A version column supports optimistic
+locking, and indexes support task status and assignee filters.
+
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
 ```powershell
@@ -424,6 +430,7 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `ProjectController` exposes organization-scoped project lifecycle endpoints.
 - `ProjectService` enforces project authorization, team assignment, and status transitions.
 - `Project` maps organization-owned work containers created by Flyway V8.
-- `TaskController` exposes project-scoped task creation and listing.
-- `TaskService` enforces organization authorization and archived-project rules.
-- `Task` maps project-owned work items created by Flyway V9.
+- `TaskController` exposes project-scoped task lifecycle and filter endpoints.
+- `TaskService` enforces authorization, assignment, version, and archived-project rules.
+- `TaskAccessService` performs tenant-safe organization/project/task lookups.
+- `Task` maps project-owned work items created by Flyway V9 and extended by V10.

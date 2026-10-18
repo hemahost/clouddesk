@@ -26,7 +26,7 @@ class CloudDeskApplicationTests {
 	@Test
 	@Transactional
 	void requiresPasswordHashesAfterAuthenticationMigration() {
-		assertEquals("9", flyway.info().current().getVersion().getVersion());
+		assertEquals("10", flyway.info().current().getVersion().getVersion());
 
 		assertThrows(DataIntegrityViolationException.class, () -> jdbcTemplate.update(
 				"INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)",
