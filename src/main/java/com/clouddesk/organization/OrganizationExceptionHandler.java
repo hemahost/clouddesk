@@ -39,6 +39,11 @@ class OrganizationExceptionHandler {
         return problem(HttpStatus.CONFLICT, exception.getMessage());
     }
 
+    @ExceptionHandler(InvalidOwnershipTransferException.class)
+    ResponseEntity<ProblemDetail> invalidOwnershipTransfer(InvalidOwnershipTransferException exception) {
+        return problem(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
     private ResponseEntity<ProblemDetail> problem(HttpStatus status, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         return ResponseEntity.status(status).body(problem);

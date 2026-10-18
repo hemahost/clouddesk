@@ -111,6 +111,34 @@ public class OrganizationService {
         membershipRepository.delete(membership);
     }
 
+    @Transactional
+    public OwnershipTransferResponse transferOwnership(
+            Long callerId,
+            Long organizationId,
+            TransferOrganizationOwnershipRequest request) {
+        OrganizationMembership currentOwner = membershipRepository
+                .findForUpdate(organizationId, callerId)
+                .orElseThrow(() -> new AccessDeniedException("Organization membership is required"));
+        if (currentOwner.getRole() != MembershipRole.OWNER) {
+            throw new AccessDeniedException("Organization ownership is required");
+        }
+        if (callerId.equals(request.newOwnerUserId())) {
+            throw new InvalidOwnershipTransferException(
+                    "The new owner must be a different organization member");
+        }
+
+        OrganizationMembership newOwner = membershipRepository
+                .findForUpdate(organizationId, request.newOwnerUserId())
+                .orElseThrow(OrganizationMembershipNotFoundException::new);
+        if (newOwner.getRole() == MembershipRole.OWNER) {
+            throw new InvalidOwnershipTransferException("The selected member is already an owner");
+        }
+
+        currentOwner.updateRole(MembershipRole.ADMIN);
+        newOwner.updateRole(MembershipRole.OWNER);
+        return OwnershipTransferResponse.from(currentOwner, newOwner);
+    }
+
     @Transactional(readOnly = true)
     public void assertUserCanDeleteAccount(Long userId) {
         if (membershipRepository.existsByUser_IdAndRole(userId, MembershipRole.OWNER)) {

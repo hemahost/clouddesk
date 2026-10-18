@@ -82,4 +82,12 @@ public class OrganizationController {
         organizationService.removeMember(principal.id(), organizationId, memberUserId);
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/{organizationId}/ownership-transfer")
+    public OwnershipTransferResponse transferOwnership(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId,
+            @Valid @RequestBody TransferOrganizationOwnershipRequest request) {
+        return organizationService.transferOwnership(principal.id(), organizationId, request);
+    }
 }

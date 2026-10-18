@@ -451,6 +451,93 @@ class OrganizationControllerIntegrationTests {
                 .existsByOrganization_IdAndUser_Id(secondOrganizationId, member.getId()));
     }
 
+    @Test
+    void transfersOwnershipAtomically() throws Exception {
+        User previousOwner = saveUser("Previous Owner", "previous@example.com");
+        User successor = saveUser("Successor", "successor@example.com");
+        MockHttpSession previousOwnerSession = login(previousOwner.getEmail());
+        long organizationId = createOrganization(previousOwnerSession, "CloudDesk Ltd");
+        addMember(previousOwnerSession, organizationId, successor.getEmail(), "MEMBER");
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/ownership-transfer", organizationId)
+                        .session(previousOwnerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newOwnerUserId":%d}
+                                """.formatted(successor.getId())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.previousOwner.userId").value(previousOwner.getId()))
+                .andExpect(jsonPath("$.previousOwner.role").value("ADMIN"))
+                .andExpect(jsonPath("$.newOwner.userId").value(successor.getId()))
+                .andExpect(jsonPath("$.newOwner.role").value("OWNER"));
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/members", organizationId)
+                        .session(previousOwnerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"nobody@example.com","role":"MEMBER"}
+                                """))
+                .andExpect(status().isForbidden());
+
+        MockHttpSession successorSession = login(successor.getEmail());
+        mockMvc.perform(delete("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, previousOwner.getId())
+                        .session(successorSession)
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertEquals(MembershipRole.OWNER, membershipRepository
+                .findByOrganization_IdAndUser_Id(organizationId, successor.getId())
+                .orElseThrow()
+                .getRole());
+    }
+
+    @Test
+    void rejectsInvalidOwnershipTransfers() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        User outsider = saveUser("Outsider", "outsider@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/ownership-transfer", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newOwnerUserId":%d}
+                                """.formatted(owner.getId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(
+                        "The new owner must be a different organization member"));
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/ownership-transfer", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newOwnerUserId":%d}
+                                """.formatted(outsider.getId())))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/ownership-transfer", organizationId)
+                        .session(login(member.getEmail()))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"newOwnerUserId":%d}
+                                """.formatted(owner.getId())))
+                .andExpect(status().isForbidden());
+
+        assertEquals(MembershipRole.OWNER, membershipRepository
+                .findByOrganization_IdAndUser_Id(organizationId, owner.getId())
+                .orElseThrow()
+                .getRole());
+    }
+
     private User saveUser(String name, String email) {
         return userRepository.saveAndFlush(new User(name, email, PASSWORD_HASH));
     }
