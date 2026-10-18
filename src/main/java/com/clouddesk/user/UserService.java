@@ -46,7 +46,7 @@ public class UserService {
 
     @Transactional(readOnly = true)
     public UserResponse getUser(Long id) {
-        return UserResponse.from(findUser(id));
+        return UserResponse.from(getRequiredUser(id));
     }
 
     @Transactional
@@ -57,7 +57,7 @@ public class UserService {
 
     @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
-        User user = findUser(id);
+        User user = getRequiredUser(id);
         user.update(normalizeName(request.name()), normalizeEmail(request.email()));
 
         try {
@@ -70,10 +70,11 @@ public class UserService {
 
     @Transactional
     public void deleteUser(Long id) {
-        userRepository.delete(findUser(id));
+        userRepository.delete(getRequiredUser(id));
     }
 
-    private User findUser(Long id) {
+    @Transactional(readOnly = true)
+    public User getRequiredUser(Long id) {
         return userRepository.findById(id)
                 .orElseThrow(() -> new UserNotFoundException(id));
     }

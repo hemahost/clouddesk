@@ -30,12 +30,25 @@ and receive `401 Unauthorized` without it. An authenticated user may update or
 delete only their own account; attempts against another account receive
 `403 Forbidden`.
 
-Before Phase 3, you should be able to explain the difference between authentication
+Phase 2 established the concepts needed for Phase 3: the difference between authentication
 (establishing who the caller is) and authorization (deciding whether that caller
 may act on a resource), why browser sessions require CSRF protection, how a
 `SecurityContext` survives between requests, and why passwords are verified as
-hashes instead of decrypted. Phase 3 will introduce organizations and membership,
-which will give CloudDesk its first organization-level authorization rules.
+hashes instead of decrypted. Phase 3 now builds organization-level authorization
+rules on that foundation.
+
+## Phase 3 status
+
+The first Phase 3 milestone is complete. An authenticated user can create an
+organization and list only organizations they belong to. Creation automatically
+adds the creator as an `OWNER` in the same database transaction. The explicit
+membership entity supports `OWNER`, `ADMIN`, and `MEMBER` roles without using a
+hidden many-to-many join table.
+
+The modeling rationale and current boundaries are recorded in
+[`docs/architecture/002-organization-memberships.md`](docs/architecture/002-organization-memberships.md).
+Invitations, member management, ownership transfer, organization updates, and
+organization deletion have not been added yet.
 
 ## Current request flow
 
@@ -95,6 +108,32 @@ Invoke-RestMethod -Uri 'http://localhost:8080/api/auth/me' -WebSession $session
 $csrf = Invoke-RestMethod -Uri 'http://localhost:8080/api/auth/csrf' -WebSession $session
 $headers = @{}
 $headers[$csrf.headerName] = $csrf.token
+```
+
+Organization creation follows the first tenant-scoped flow:
+
+`POST /api/organizations -> OrganizationController -> OrganizationService -> OrganizationRepository + OrganizationMembershipRepository -> PostgreSQL -> 201 Created`
+
+After login and after retrieving a fresh CSRF token, create and list organizations:
+
+```powershell
+$organizationBody = @{ name = 'Analytical Engines Ltd' } | ConvertTo-Json
+Invoke-RestMethod -Uri 'http://localhost:8080/api/organizations' -Method Post `
+    -WebSession $session -Headers $headers -ContentType 'application/json' `
+    -Body $organizationBody
+
+Invoke-RestMethod -Uri 'http://localhost:8080/api/organizations' `
+    -WebSession $session
+```
+
+Creation returns `201 Created` with `id`, `name`, `role`, and `createdAt`. The
+creator's role is `OWNER`. `GET /api/organizations` returns only memberships for
+the signed-in user, ordered by organization name. Organization names are required
+but are not globally unique.
+
+When finished, use the current session and CSRF token to log out:
+
+```powershell
 Invoke-WebRequest -Uri 'http://localhost:8080/api/auth/logout' -Method Post `
     -WebSession $session -Headers $headers
 ```
@@ -183,6 +222,11 @@ accounts disabled with a non-authenticating password marker, and then makes
 enabled. Never edit a migration after it has been applied to a shared database;
 add a new migration for every later schema change.
 
+V4 creates `organizations` and `organization_memberships`. Foreign keys protect
+references to users and organizations, a unique constraint prevents duplicate
+memberships, and a check constraint limits stored roles to `OWNER`, `ADMIN`, or
+`MEMBER`.
+
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
 ```powershell
@@ -213,3 +257,7 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `CloudDeskUserDetailsService` loads registered accounts by normalized email.
 - `CloudDeskUserPrincipal` represents the authenticated CloudDesk identity without exposing its stored hash as a data property.
 - `ApiSecurityErrorHandler` returns problem-detail JSON for filter-chain `401` and `403` failures.
+- `OrganizationController` exposes authenticated organization creation and listing.
+- `OrganizationService` creates the organization and owner membership in one transaction.
+- `OrganizationMembership` is an explicit relationship entity carrying role and join time.
+- `OrganizationMembershipRepository` scopes organization lists by the authenticated user ID.

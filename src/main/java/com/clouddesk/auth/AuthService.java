@@ -17,6 +17,7 @@ import org.springframework.security.web.authentication.logout.SecurityContextLog
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Service;
 
+import com.clouddesk.organization.OrganizationService;
 import com.clouddesk.user.UserResponse;
 import com.clouddesk.user.UserService;
 import com.clouddesk.user.UpdateUserRequest;
@@ -29,6 +30,7 @@ public class AuthService {
     private final AuthenticationManager authenticationManager;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final SecurityContextRepository securityContextRepository;
+    private final OrganizationService organizationService;
     private final SecurityContextHolderStrategy securityContextHolderStrategy =
             SecurityContextHolder.getContextHolderStrategy();
     private final SecurityContextLogoutHandler logoutHandler = new SecurityContextLogoutHandler();
@@ -38,12 +40,14 @@ public class AuthService {
             UserService userService,
             AuthenticationManager authenticationManager,
             SessionAuthenticationStrategy sessionAuthenticationStrategy,
-            SecurityContextRepository securityContextRepository) {
+            SecurityContextRepository securityContextRepository,
+            OrganizationService organizationService) {
         this.passwordEncoder = passwordEncoder;
         this.userService = userService;
         this.authenticationManager = authenticationManager;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         this.securityContextRepository = securityContextRepository;
+        this.organizationService = organizationService;
     }
 
     public UserResponse register(RegisterRequest request) {
@@ -100,6 +104,7 @@ public class AuthService {
             Authentication authentication,
             HttpServletRequest httpRequest,
             HttpServletResponse httpResponse) {
+        organizationService.assertUserCanDeleteAccount(id);
         userService.deleteUser(id);
         logoutHandler.logout(httpRequest, httpResponse, authentication);
     }
