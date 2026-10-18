@@ -69,6 +69,16 @@ recorded in [`docs/architecture/005-ownership-transfer.md`](docs/architecture/00
 and [`docs/architecture/007-organization-invitations.md`](docs/architecture/007-organization-invitations.md).
 Phase 4 can now build teams and projects inside this established tenant boundary.
 
+## Phase 4 status
+
+The first Phase 4 milestone is complete. Teams belong to one organization;
+`OWNER` and `ADMIN` memberships can create them, while every organization member
+can list them. Team names are case-insensitively unique inside an organization,
+and organization deletion cascades to its teams. Team membership, updates,
+deletion, and projects remain later Phase 4 milestones. The modeling and
+authorization choices are recorded in
+[`docs/architecture/008-organization-teams.md`](docs/architecture/008-organization-teams.md).
+
 ## Current request flow
 
 `HTTP request -> Spring Security filter chain -> UserController -> UserService -> UserRepository -> JPA/Hibernate -> PostgreSQL -> JSON response`
@@ -332,6 +342,10 @@ V5 creates `organization_invitations`. Unique constraints prevent duplicate
 pending invitations and token hashes, role checks permit only `ADMIN` or `MEMBER`,
 and foreign keys define organization deletion and inviter-deletion behavior.
 
+V6 creates `teams`. Every team references one organization, a normalized name key
+prevents case-insensitive duplicates within that organization, and organization
+deletion cascades to its teams.
+
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
 ```powershell
@@ -373,3 +387,6 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `OrganizationInvitationService` creates hashed invitation credentials and accepts them transactionally.
 - `InvitationTokenService` generates cryptographically random tokens and hashes them with SHA-256.
 - `OrganizationInvitation` maps pending invitations created by Flyway V5.
+- `TeamController` exposes organization-scoped team creation and listing.
+- `TeamService` applies organization membership and manager authorization rules.
+- `Team` maps organization-owned teams created by Flyway V6.

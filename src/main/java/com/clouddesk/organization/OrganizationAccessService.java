@@ -4,20 +4,28 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Component;
 
 @Component
-class OrganizationAccessService {
+public class OrganizationAccessService {
 
     private final OrganizationMembershipRepository membershipRepository;
 
-    OrganizationAccessService(OrganizationMembershipRepository membershipRepository) {
+    public OrganizationAccessService(OrganizationMembershipRepository membershipRepository) {
         this.membershipRepository = membershipRepository;
     }
 
-    OrganizationMembership requireMember(Long organizationId, Long userId) {
+    public OrganizationMembership requireMember(Long organizationId, Long userId) {
         return membershipRepository.findByOrganization_IdAndUser_Id(organizationId, userId)
                 .orElseThrow(() -> new AccessDeniedException("Organization membership is required"));
     }
 
-    OrganizationMembership requireOwner(Long organizationId, Long userId) {
+    public OrganizationMembership requireManager(Long organizationId, Long userId) {
+        OrganizationMembership membership = requireMember(organizationId, userId);
+        if (membership.getRole() == MembershipRole.MEMBER) {
+            throw new AccessDeniedException("Organization management permission is required");
+        }
+        return membership;
+    }
+
+    public OrganizationMembership requireOwner(Long organizationId, Long userId) {
         OrganizationMembership membership = requireMember(organizationId, userId);
         if (membership.getRole() != MembershipRole.OWNER) {
             throw new AccessDeniedException("Organization ownership is required");
@@ -25,7 +33,7 @@ class OrganizationAccessService {
         return membership;
     }
 
-    OrganizationMembership getMembership(Long organizationId, Long userId) {
+    public OrganizationMembership getMembership(Long organizationId, Long userId) {
         return membershipRepository.findByOrganization_IdAndUser_Id(organizationId, userId)
                 .orElseThrow(OrganizationMembershipNotFoundException::new);
     }
