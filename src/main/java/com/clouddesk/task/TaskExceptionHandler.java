@@ -15,6 +15,11 @@ class TaskExceptionHandler {
         return problem(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
+    @ExceptionHandler(TaskCommentNotFoundException.class)
+    ResponseEntity<ProblemDetail> commentNotFound(TaskCommentNotFoundException exception) {
+        return problem(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
     @ExceptionHandler(InvalidTaskAssigneeException.class)
     ResponseEntity<ProblemDetail> invalidAssignee(InvalidTaskAssigneeException exception) {
         return problem(HttpStatus.BAD_REQUEST, exception.getMessage());

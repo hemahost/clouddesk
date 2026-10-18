@@ -195,7 +195,7 @@ class TaskControllerIntegrationTests {
                                 """))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value(
-                        "Tasks cannot be created in an archived project"));
+                        "Archived projects are read-only"));
 
         mockMvc.perform(get(taskCollectionPath(), organizationId, projectId)
                         .session(ownerSession))

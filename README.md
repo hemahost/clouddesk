@@ -90,14 +90,16 @@ and [`docs/architecture/010-organization-projects.md`](docs/architecture/010-org
 
 ## Phase 5 status
 
-The first two Phase 5 milestones are complete. `OWNER` and `ADMIN` memberships
+The first three Phase 5 milestones are complete. `OWNER` and `ADMIN` memberships
 manage tasks inside active projects, while every organization member can view
 them. Tasks support statuses, priorities, optional organization-member assignees,
-due dates, filters, and version-based conflict protection. Project deletion
-cascades to its tasks. The decisions are recorded in
-[`docs/architecture/011-project-tasks.md`](docs/architecture/011-project-tasks.md)
-and
-[`docs/architecture/012-task-lifecycle.md`](docs/architecture/012-task-lifecycle.md).
+due dates, filters, and version-based conflict protection. Members can discuss
+tasks through chronological comments; authors and organization managers can
+remove comments. Project deletion cascades to its tasks and comments. The decisions
+are recorded in
+[`docs/architecture/011-project-tasks.md`](docs/architecture/011-project-tasks.md),
+[`docs/architecture/012-task-lifecycle.md`](docs/architecture/012-task-lifecycle.md),
+and [`docs/architecture/013-task-comments.md`](docs/architecture/013-task-comments.md).
 
 ## Current request flow
 
@@ -382,6 +384,9 @@ V10 adds optional assignees and due dates to tasks. Assignees reference users an
 are set to `NULL` if the user is deleted. A version column supports optimistic
 locking, and indexes support task status and assignee filters.
 
+V11 creates `task_comments`. Comments cascade with their task, preserve their
+content when an author account is deleted, and are indexed in chronological order.
+
 A fresh database needs no special command; start the application and Flyway applies V1. If a database was created by the earlier `schema.sql` version and already has `users` but no `flyway_schema_history`, adopt it once with:
 
 ```powershell
@@ -434,3 +439,6 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `TaskService` enforces authorization, assignment, version, and archived-project rules.
 - `TaskAccessService` performs tenant-safe organization/project/task lookups.
 - `Task` maps project-owned work items created by Flyway V9 and extended by V10.
+- `TaskCommentController` exposes task-scoped comment creation, listing, and deletion.
+- `TaskCommentService` enforces member, author, manager, and archived-project rules.
+- `TaskComment` maps task discussion entries created by Flyway V11.
