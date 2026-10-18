@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -277,6 +278,177 @@ class OrganizationControllerIntegrationTests {
                                 """))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.detail").value("No user was found with that email"));
+    }
+
+    @Test
+    void ownerChangesMemberRole() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, member.getId())
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"ADMIN"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.userId").value(member.getId()))
+                .andExpect(jsonPath("$.role").value("ADMIN"));
+
+        OrganizationMembership updated = membershipRepository
+                .findByOrganization_IdAndUser_Id(organizationId, member.getId())
+                .orElseThrow();
+        assertEquals(MembershipRole.ADMIN, updated.getRole());
+    }
+
+    @Test
+    void ownerRemovesMemberAndAccessEndsImmediately() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        MockHttpSession memberSession = login(member.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, member.getId())
+                        .session(ownerSession)
+                        .with(csrf()))
+                .andExpect(status().isNoContent());
+
+        mockMvc.perform(get("/api/organizations/{organizationId}/members", organizationId)
+                        .session(memberSession))
+                .andExpect(status().isForbidden());
+
+        assertEquals(1, membershipRepository.count());
+    }
+
+    @Test
+    void nonOwnerCannotChangeOrRemoveMembers() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User admin = saveUser("Admin", "admin@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, admin.getEmail(), "ADMIN");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+        MockHttpSession adminSession = login(admin.getEmail());
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, member.getId())
+                        .session(adminSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"ADMIN"}
+                                """))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, member.getId())
+                        .session(adminSession)
+                        .with(csrf()))
+                .andExpect(status().isForbidden());
+
+        assertEquals(3, membershipRepository.count());
+    }
+
+    @Test
+    void protectsOwnerMembershipFromRoleChangesAndRemoval() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, owner.getId())
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"MEMBER"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(
+                        "Transfer ownership before changing or removing an organization owner"));
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, owner.getId())
+                        .session(ownerSession)
+                        .with(csrf()))
+                .andExpect(status().isConflict());
+
+        assertEquals(MembershipRole.OWNER, membershipRepository
+                .findByOrganization_IdAndUser_Id(organizationId, owner.getId())
+                .orElseThrow()
+                .getRole());
+    }
+
+    @Test
+    void rejectsInvalidRoleAndMissingMembership() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, member.getId())
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":"OWNER"}
+                                """))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, member.getId())
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"role":null}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.role").exists());
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/members/{userId}",
+                        organizationId, 999999L)
+                        .session(ownerSession)
+                        .with(csrf()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("Organization membership was not found"));
+
+        assertEquals(MembershipRole.MEMBER, membershipRepository
+                .findByOrganization_IdAndUser_Id(organizationId, member.getId())
+                .orElseThrow()
+                .getRole());
+    }
+
+    @Test
+    void cannotManageMembershipFromAnotherOrganization() throws Exception {
+        User firstOwner = saveUser("First Owner", "first-owner@example.com");
+        User secondOwner = saveUser("Second Owner", "second-owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession firstOwnerSession = login(firstOwner.getEmail());
+        MockHttpSession secondOwnerSession = login(secondOwner.getEmail());
+        long firstOrganizationId = createOrganization(firstOwnerSession, "First Company");
+        long secondOrganizationId = createOrganization(secondOwnerSession, "Second Company");
+        addMember(secondOwnerSession, secondOrganizationId, member.getEmail(), "MEMBER");
+
+        mockMvc.perform(delete("/api/organizations/{organizationId}/members/{userId}",
+                        firstOrganizationId, member.getId())
+                        .session(firstOwnerSession)
+                        .with(csrf()))
+                .andExpect(status().isNotFound());
+
+        assertTrue(membershipRepository
+                .existsByOrganization_IdAndUser_Id(secondOrganizationId, member.getId()));
     }
 
     private User saveUser(String name, String email) {

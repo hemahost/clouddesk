@@ -77,4 +77,8 @@ public class OrganizationMembership {
     public Instant getJoinedAt() {
         return joinedAt;
     }
+
+    public void updateRole(MembershipRole role) {
+        this.role = role;
+    }
 }

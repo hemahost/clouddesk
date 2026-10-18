@@ -29,6 +29,16 @@ class OrganizationExceptionHandler {
         return problem(HttpStatus.NOT_FOUND, exception.getMessage());
     }
 
+    @ExceptionHandler(OrganizationMembershipNotFoundException.class)
+    ResponseEntity<ProblemDetail> membershipNotFound(OrganizationMembershipNotFoundException exception) {
+        return problem(HttpStatus.NOT_FOUND, exception.getMessage());
+    }
+
+    @ExceptionHandler(OrganizationOwnerMutationException.class)
+    ResponseEntity<ProblemDetail> ownerMutation(OrganizationOwnerMutationException exception) {
+        return problem(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
     private ResponseEntity<ProblemDetail> problem(HttpStatus status, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         return ResponseEntity.status(status).body(problem);

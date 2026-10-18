@@ -46,17 +46,20 @@ membership entity supports `OWNER`, `ADMIN`, and `MEMBER` roles without using a
 hidden many-to-many join table.
 
 An organization owner can now add an existing registered user as an `ADMIN` or
-`MEMBER`, and every member can view that organization's member directory. The
-service checks membership for the requested organization on every operation, so
-a user's role can differ across organizations. Outsiders receive `403 Forbidden`
-without learning whether a requested organization exists.
+`MEMBER`, change a non-owner member's role, and remove a non-owner member. Every
+member can view that organization's member directory. The service checks
+membership for the requested organization on every operation, so a user's role
+can differ across organizations and removal takes effect immediately. Outsiders
+receive `403 Forbidden` without learning whether a requested organization exists.
 
 The modeling rationale and current boundaries are recorded in
 [`docs/architecture/002-organization-memberships.md`](docs/architecture/002-organization-memberships.md),
 and the authorization decision is recorded in
 [`docs/architecture/003-membership-authorization.md`](docs/architecture/003-membership-authorization.md).
-Invitations, member removal, role changes, ownership transfer, organization
-updates, and organization deletion have not been added yet.
+Role and removal invariants are recorded in
+[`docs/architecture/004-membership-lifecycle.md`](docs/architecture/004-membership-lifecycle.md).
+Invitations, ownership transfer, organization updates, and organization deletion
+have not been added yet.
 
 ## Current request flow
 
@@ -159,6 +162,25 @@ Invoke-RestMethod `
 The add operation returns `201 Created`. Only `ADMIN` and `MEMBER` can be assigned
 here; ownership transfer will be a separate operation. Listing returns each
 member's user ID, name, email, organization role, and join time, ordered by name.
+
+An owner can change a non-owner member's role or remove that member using the
+`userId` returned by the directory:
+
+```powershell
+$roleBody = @{ role = 'ADMIN' } | ConvertTo-Json
+Invoke-RestMethod `
+    -Uri 'http://localhost:8080/api/organizations/{organizationId}/members/{userId}' `
+    -Method Patch -WebSession $session -Headers $headers `
+    -ContentType 'application/json' -Body $roleBody
+
+Invoke-WebRequest `
+    -Uri 'http://localhost:8080/api/organizations/{organizationId}/members/{userId}' `
+    -Method Delete -WebSession $session -Headers $headers
+```
+
+Role changes return the updated directory entry. Removal returns `204 No Content`.
+These endpoints reject attempts to alter the owner; ownership transfer requires a
+future dedicated operation.
 
 When finished, use the current session and CSRF token to log out:
 
@@ -292,3 +314,4 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `OrganizationMemberResponse` defines the organization directory entry returned by the API.
 - `OrganizationMembership` is an explicit relationship entity carrying role and join time.
 - `OrganizationMembershipRepository` scopes organization and member queries by organization and user IDs.
+- `UpdateOrganizationMemberRoleRequest` validates role-change requests.

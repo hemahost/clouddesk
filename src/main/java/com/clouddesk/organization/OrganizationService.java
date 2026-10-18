@@ -51,10 +51,7 @@ public class OrganizationService {
             Long callerId,
             Long organizationId,
             AddOrganizationMemberRequest request) {
-        OrganizationMembership callerMembership = requireMembership(organizationId, callerId);
-        if (callerMembership.getRole() != MembershipRole.OWNER) {
-            throw new AccessDeniedException("Only an organization owner can add members");
-        }
+        OrganizationMembership callerMembership = requireOwner(organizationId, callerId);
         if (request.role() == MembershipRole.OWNER) {
             throw new InvalidMembershipRoleException();
         }
@@ -89,6 +86,31 @@ public class OrganizationService {
                 .toList();
     }
 
+    @Transactional
+    public OrganizationMemberResponse updateMemberRole(
+            Long callerId,
+            Long organizationId,
+            Long memberUserId,
+            UpdateOrganizationMemberRoleRequest request) {
+        requireOwner(organizationId, callerId);
+        if (request.role() == MembershipRole.OWNER) {
+            throw new InvalidMembershipRoleException();
+        }
+
+        OrganizationMembership membership = getMembership(organizationId, memberUserId);
+        rejectOwnerMutation(membership);
+        membership.updateRole(request.role());
+        return OrganizationMemberResponse.from(membership);
+    }
+
+    @Transactional
+    public void removeMember(Long callerId, Long organizationId, Long memberUserId) {
+        requireOwner(organizationId, callerId);
+        OrganizationMembership membership = getMembership(organizationId, memberUserId);
+        rejectOwnerMutation(membership);
+        membershipRepository.delete(membership);
+    }
+
     @Transactional(readOnly = true)
     public void assertUserCanDeleteAccount(Long userId) {
         if (membershipRepository.existsByUser_IdAndRole(userId, MembershipRole.OWNER)) {
@@ -99,6 +121,25 @@ public class OrganizationService {
     private OrganizationMembership requireMembership(Long organizationId, Long userId) {
         return membershipRepository.findByOrganization_IdAndUser_Id(organizationId, userId)
                 .orElseThrow(() -> new AccessDeniedException("Organization membership is required"));
+    }
+
+    private OrganizationMembership requireOwner(Long organizationId, Long userId) {
+        OrganizationMembership membership = requireMembership(organizationId, userId);
+        if (membership.getRole() != MembershipRole.OWNER) {
+            throw new AccessDeniedException("Organization ownership is required");
+        }
+        return membership;
+    }
+
+    private OrganizationMembership getMembership(Long organizationId, Long userId) {
+        return membershipRepository.findByOrganization_IdAndUser_Id(organizationId, userId)
+                .orElseThrow(OrganizationMembershipNotFoundException::new);
+    }
+
+    private void rejectOwnerMutation(OrganizationMembership membership) {
+        if (membership.getRole() == MembershipRole.OWNER) {
+            throw new OrganizationOwnerMutationException();
+        }
     }
 
     private boolean isUniqueViolation(Throwable exception) {
