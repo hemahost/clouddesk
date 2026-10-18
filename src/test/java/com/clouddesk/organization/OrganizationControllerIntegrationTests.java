@@ -161,6 +161,124 @@ class OrganizationControllerIntegrationTests {
         assertEquals(1, membershipRepository.count());
     }
 
+    @Test
+    void ownerAddsRegisteredMemberAndMembersCanViewDirectory() throws Exception {
+        User owner = saveUser("Zoe Owner", "owner@example.com");
+        User member = saveUser("Ada Member", "ada@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/members", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"ADA@EXAMPLE.COM","role":"MEMBER"}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location",
+                        "/api/organizations/%d/members/%d".formatted(organizationId, member.getId())))
+                .andExpect(jsonPath("$.userId").value(member.getId()))
+                .andExpect(jsonPath("$.name").value("Ada Member"))
+                .andExpect(jsonPath("$.email").value("ada@example.com"))
+                .andExpect(jsonPath("$.role").value("MEMBER"))
+                .andExpect(jsonPath("$.joinedAt").isNotEmpty());
+
+        MockHttpSession memberSession = login(member.getEmail());
+        mockMvc.perform(get("/api/organizations/{organizationId}/members", organizationId)
+                        .session(memberSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].name").value("Ada Member"))
+                .andExpect(jsonPath("$[0].role").value("MEMBER"))
+                .andExpect(jsonPath("$[1].name").value("Zoe Owner"))
+                .andExpect(jsonPath("$[1].role").value("OWNER"));
+    }
+
+    @Test
+    void nonOwnerCannotAddMembers() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        User target = saveUser("Target", "target@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+
+        MockHttpSession memberSession = login(member.getEmail());
+        mockMvc.perform(post("/api/organizations/{organizationId}/members", organizationId)
+                        .session(memberSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","role":"MEMBER"}
+                                """.formatted(target.getEmail())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access is denied"));
+
+        assertEquals(2, membershipRepository.count());
+    }
+
+    @Test
+    void outsiderCannotViewOrganizationMembers() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User outsider = saveUser("Outsider", "outsider@example.com");
+        long organizationId = createOrganization(login(owner.getEmail()), "Private Company");
+
+        mockMvc.perform(get("/api/organizations/{organizationId}/members", organizationId)
+                        .session(login(outsider.getEmail())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Access is denied"));
+    }
+
+    @Test
+    void rejectsDuplicateMembership() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User member = saveUser("Member", "member@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+        addMember(ownerSession, organizationId, member.getEmail(), "MEMBER");
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/members", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","role":"ADMIN"}
+                                """.formatted(member.getEmail())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value(
+                        "This user is already a member of the organization"));
+    }
+
+    @Test
+    void rejectsOwnerRoleAndUnknownUser() throws Exception {
+        User owner = saveUser("Owner", "owner@example.com");
+        User target = saveUser("Target", "target@example.com");
+        MockHttpSession ownerSession = login(owner.getEmail());
+        long organizationId = createOrganization(ownerSession, "CloudDesk Ltd");
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/members", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","role":"OWNER"}
+                                """.formatted(target.getEmail())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(
+                        "OWNER cannot be assigned through the member endpoint"));
+
+        mockMvc.perform(post("/api/organizations/{organizationId}/members", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"missing@example.com","role":"MEMBER"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("No user was found with that email"));
+    }
+
     private User saveUser(String name, String email) {
         return userRepository.saveAndFlush(new User(name, email, PASSWORD_HASH));
     }
@@ -180,14 +298,34 @@ class OrganizationControllerIntegrationTests {
         return session;
     }
 
-    private void createOrganization(MockHttpSession session, String name) throws Exception {
-        mockMvc.perform(post("/api/organizations")
+    private long createOrganization(MockHttpSession session, String name) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/organizations")
                         .session(session)
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {"name":"%s"}
                                 """.formatted(name)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        String location = result.getResponse().getHeader("Location");
+        assertNotNull(location);
+        return Long.parseLong(location.substring(location.lastIndexOf('/') + 1));
+    }
+
+    private void addMember(
+            MockHttpSession ownerSession,
+            long organizationId,
+            String email,
+            String role) throws Exception {
+        mockMvc.perform(post("/api/organizations/{organizationId}/members", organizationId)
+                        .session(ownerSession)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","role":"%s"}
+                                """.formatted(email, role)))
                 .andExpect(status().isCreated());
     }
 }

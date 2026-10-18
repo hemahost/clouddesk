@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,5 +40,25 @@ public class OrganizationController {
     public List<OrganizationResponse> getOrganizations(
             @AuthenticationPrincipal CloudDeskUserPrincipal principal) {
         return organizationService.getOrganizations(principal.id());
+    }
+
+    @PostMapping("/{organizationId}/members")
+    public ResponseEntity<OrganizationMemberResponse> addMember(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId,
+            @Valid @RequestBody AddOrganizationMemberRequest request) {
+        OrganizationMemberResponse created = organizationService.addMember(
+                principal.id(), organizationId, request);
+        return ResponseEntity
+                .created(URI.create("/api/organizations/%d/members/%d"
+                        .formatted(organizationId, created.userId())))
+                .body(created);
+    }
+
+    @GetMapping("/{organizationId}/members")
+    public List<OrganizationMemberResponse> getMembers(
+            @AuthenticationPrincipal CloudDeskUserPrincipal principal,
+            @PathVariable Long organizationId) {
+        return organizationService.getMembers(principal.id(), organizationId);
     }
 }

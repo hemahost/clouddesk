@@ -39,16 +39,24 @@ rules on that foundation.
 
 ## Phase 3 status
 
-The first Phase 3 milestone is complete. An authenticated user can create an
+The first two Phase 3 milestones are complete. An authenticated user can create an
 organization and list only organizations they belong to. Creation automatically
 adds the creator as an `OWNER` in the same database transaction. The explicit
 membership entity supports `OWNER`, `ADMIN`, and `MEMBER` roles without using a
 hidden many-to-many join table.
 
+An organization owner can now add an existing registered user as an `ADMIN` or
+`MEMBER`, and every member can view that organization's member directory. The
+service checks membership for the requested organization on every operation, so
+a user's role can differ across organizations. Outsiders receive `403 Forbidden`
+without learning whether a requested organization exists.
+
 The modeling rationale and current boundaries are recorded in
-[`docs/architecture/002-organization-memberships.md`](docs/architecture/002-organization-memberships.md).
-Invitations, member management, ownership transfer, organization updates, and
-organization deletion have not been added yet.
+[`docs/architecture/002-organization-memberships.md`](docs/architecture/002-organization-memberships.md),
+and the authorization decision is recorded in
+[`docs/architecture/003-membership-authorization.md`](docs/architecture/003-membership-authorization.md).
+Invitations, member removal, role changes, ownership transfer, organization
+updates, and organization deletion have not been added yet.
 
 ## Current request flow
 
@@ -130,6 +138,27 @@ Creation returns `201 Created` with `id`, `name`, `role`, and `createdAt`. The
 creator's role is `OWNER`. `GET /api/organizations` returns only memberships for
 the signed-in user, ordered by organization name. Organization names are required
 but are not globally unique.
+
+An owner can add an existing registered user after replacing `{organizationId}`:
+
+```powershell
+$memberBody = @{
+    email = 'grace@example.com'
+    role = 'MEMBER'
+} | ConvertTo-Json
+Invoke-RestMethod `
+    -Uri 'http://localhost:8080/api/organizations/{organizationId}/members' `
+    -Method Post -WebSession $session -Headers $headers `
+    -ContentType 'application/json' -Body $memberBody
+
+Invoke-RestMethod `
+    -Uri 'http://localhost:8080/api/organizations/{organizationId}/members' `
+    -WebSession $session
+```
+
+The add operation returns `201 Created`. Only `ADMIN` and `MEMBER` can be assigned
+here; ownership transfer will be a separate operation. Listing returns each
+member's user ID, name, email, organization role, and join time, ordered by name.
 
 When finished, use the current session and CSRF token to log out:
 
@@ -259,5 +288,7 @@ Stop that run after startup, then use the normal `./mvnw.cmd spring-boot:run` co
 - `ApiSecurityErrorHandler` returns problem-detail JSON for filter-chain `401` and `403` failures.
 - `OrganizationController` exposes authenticated organization creation and listing.
 - `OrganizationService` creates the organization and owner membership in one transaction.
+- `AddOrganizationMemberRequest` validates the target email and requested role.
+- `OrganizationMemberResponse` defines the organization directory entry returned by the API.
 - `OrganizationMembership` is an explicit relationship entity carrying role and join time.
-- `OrganizationMembershipRepository` scopes organization lists by the authenticated user ID.
+- `OrganizationMembershipRepository` scopes organization and member queries by organization and user IDs.
