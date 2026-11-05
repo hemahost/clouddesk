@@ -25,6 +25,11 @@ class TaskExceptionHandler {
         return problem(HttpStatus.BAD_REQUEST, exception.getMessage());
     }
 
+    @ExceptionHandler(InvalidTaskPageException.class)
+    ResponseEntity<ProblemDetail> invalidPage(InvalidTaskPageException exception) {
+        return problem(HttpStatus.BAD_REQUEST, exception.getMessage());
+    }
+
     @ExceptionHandler(ArchivedProjectTaskException.class)
     ResponseEntity<ProblemDetail> archivedProject(ArchivedProjectTaskException exception) {
         return problem(HttpStatus.CONFLICT, exception.getMessage());

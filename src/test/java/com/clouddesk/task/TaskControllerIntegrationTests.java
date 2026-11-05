@@ -114,10 +114,13 @@ class TaskControllerIntegrationTests {
         mockMvc.perform(get(taskCollectionPath(), organizationId, projectId)
                         .session(login(member.getEmail())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].id").value(secondTaskId))
-                .andExpect(jsonPath("$[0].priority").value("HIGH"))
-                .andExpect(jsonPath("$[1].id").value(firstTaskId));
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(secondTaskId))
+                .andExpect(jsonPath("$.content[0].priority").value("HIGH"))
+                .andExpect(jsonPath("$.content[1].id").value(firstTaskId))
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.first").value(true))
+                .andExpect(jsonPath("$.last").value(true));
     }
 
     @Test
@@ -200,7 +203,7 @@ class TaskControllerIntegrationTests {
         mockMvc.perform(get(taskCollectionPath(), organizationId, projectId)
                         .session(ownerSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1));
+                .andExpect(jsonPath("$.content.length()").value(1));
     }
 
     @Test
@@ -227,6 +230,13 @@ class TaskControllerIntegrationTests {
                                 {"title":"Missing CSRF"}
                                 """))
                 .andExpect(status().isForbidden());
+
+        mockMvc.perform(get(taskCollectionPath(), organizationId, projectId)
+                        .session(ownerSession)
+                        .param("size", "101"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(
+                        "Page must be zero or greater and size must be between 1 and 100"));
 
         createTask(ownerSession, organizationId, projectId, "Delete with project", "MEDIUM");
         mockMvc.perform(delete("/api/organizations/{organizationId}/projects/{projectId}",
@@ -348,8 +358,9 @@ class TaskControllerIntegrationTests {
                         .param("priority", "LOW")
                         .param("assigneeUserId", member.getId().toString()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].id").value(matchingTaskId));
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(matchingTaskId))
+                .andExpect(jsonPath("$.totalElements").value(1));
     }
 
     @Test

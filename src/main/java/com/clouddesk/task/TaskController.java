@@ -1,7 +1,6 @@
 package com.clouddesk.task;
 
 import java.net.URI;
-import java.util.List;
 
 import jakarta.validation.Valid;
 
@@ -18,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.clouddesk.auth.CloudDeskUserPrincipal;
+import com.clouddesk.common.api.PageResponse;
 
 @RestController
 @RequestMapping("/api/organizations/{organizationId}/projects/{projectId}/tasks")
@@ -44,15 +44,17 @@ public class TaskController {
     }
 
     @GetMapping
-    public List<TaskResponse> getTasks(
+    public PageResponse<TaskResponse> getTasks(
             @AuthenticationPrincipal CloudDeskUserPrincipal principal,
             @PathVariable Long organizationId,
             @PathVariable Long projectId,
             @RequestParam(required = false) TaskStatus status,
             @RequestParam(required = false) TaskPriority priority,
-            @RequestParam(required = false) Long assigneeUserId) {
+            @RequestParam(required = false) Long assigneeUserId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
         return taskService.getTasks(
-                principal.id(), organizationId, projectId, status, priority, assigneeUserId);
+                principal.id(), organizationId, projectId, status, priority, assigneeUserId, page, size);
     }
 
     @GetMapping("/{taskId}")

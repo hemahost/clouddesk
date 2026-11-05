@@ -1,8 +1,9 @@
 package com.clouddesk.task;
 
-import java.util.List;
 import java.util.Optional;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -26,9 +27,10 @@ interface TaskRepository extends JpaRepository<Task, Long> {
               AND (:assigneeUserId IS NULL OR task.assignee.id = :assigneeUserId)
             ORDER BY task.createdAt DESC, task.id DESC
             """)
-    List<Task> findProjectTasks(
+    Page<Task> findProjectTasks(
             @Param("projectId") Long projectId,
             @Param("status") TaskStatus status,
             @Param("priority") TaskPriority priority,
-            @Param("assigneeUserId") Long assigneeUserId);
+            @Param("assigneeUserId") Long assigneeUserId,
+            Pageable pageable);
 }

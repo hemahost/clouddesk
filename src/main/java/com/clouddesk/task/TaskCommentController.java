@@ -1,7 +1,6 @@
 package com.clouddesk.task;
 
 import java.net.URI;
-import java.util.List;
 
 import jakarta.validation.Valid;
 
@@ -13,9 +12,11 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.clouddesk.auth.CloudDeskUserPrincipal;
+import com.clouddesk.common.api.PageResponse;
 
 @RestController
 @RequestMapping("/api/organizations/{organizationId}/projects/{projectId}/tasks/{taskId}/comments")
@@ -43,12 +44,15 @@ public class TaskCommentController {
     }
 
     @GetMapping
-    public List<TaskCommentResponse> getComments(
+    public PageResponse<TaskCommentResponse> getComments(
             @AuthenticationPrincipal CloudDeskUserPrincipal principal,
             @PathVariable Long organizationId,
             @PathVariable Long projectId,
-            @PathVariable Long taskId) {
-        return commentService.getComments(principal.id(), organizationId, projectId, taskId);
+            @PathVariable Long taskId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return commentService.getComments(
+                principal.id(), organizationId, projectId, taskId, page, size);
     }
 
     @DeleteMapping("/{commentId}")

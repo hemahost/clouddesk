@@ -1,12 +1,12 @@
 package com.clouddesk.task;
 
 import java.time.Instant;
-import java.util.List;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.clouddesk.common.api.PageResponse;
 import com.clouddesk.organization.MembershipRole;
 import com.clouddesk.organization.OrganizationAccessService;
 import com.clouddesk.organization.OrganizationMembership;
@@ -21,16 +21,19 @@ public class TaskCommentService {
     private final TaskAccessService taskAccessService;
     private final OrganizationAccessService organizationAccessService;
     private final ProjectAccessService projectAccessService;
+    private final TaskActivityService activityService;
 
     public TaskCommentService(
             TaskCommentRepository commentRepository,
             TaskAccessService taskAccessService,
             OrganizationAccessService organizationAccessService,
-            ProjectAccessService projectAccessService) {
+            ProjectAccessService projectAccessService,
+            TaskActivityService activityService) {
         this.commentRepository = commentRepository;
         this.taskAccessService = taskAccessService;
         this.organizationAccessService = organizationAccessService;
         this.projectAccessService = projectAccessService;
+        this.activityService = activityService;
     }
 
     @Transactional
@@ -46,21 +49,25 @@ public class TaskCommentService {
         Task task = taskAccessService.requireTask(organizationId, projectId, taskId);
         TaskComment comment = commentRepository.saveAndFlush(new TaskComment(
                 task, membership.getUser(), request.body(), Instant.now()));
+        activityService.record(task, callerId, TaskActivityType.COMMENT_CREATED, "Comment added");
         return TaskCommentResponse.from(comment);
     }
 
     @Transactional(readOnly = true)
-    public List<TaskCommentResponse> getComments(
+    public PageResponse<TaskCommentResponse> getComments(
             Long callerId,
             Long organizationId,
             Long projectId,
-            Long taskId) {
+            Long taskId,
+            int page,
+            int size) {
         organizationAccessService.requireMember(organizationId, callerId);
         projectAccessService.requireProject(organizationId, projectId);
         Task task = taskAccessService.requireTask(organizationId, projectId, taskId);
-        return commentRepository.findAllByTask_IdOrderByCreatedAtAscIdAsc(task.getId()).stream()
-                .map(TaskCommentResponse::from)
-                .toList();
+        return PageResponse.from(
+                commentRepository.findAllByTask_IdOrderByCreatedAtAscIdAsc(
+                        task.getId(), TaskPagination.pageRequest(page, size)),
+                TaskCommentResponse::from);
     }
 
     @Transactional
@@ -85,6 +92,8 @@ public class TaskCommentService {
         if (!isAuthor && !isManager) {
             throw new AccessDeniedException("Only the comment author or an organization manager may delete it");
         }
+        activityService.record(
+                comment.getTask(), callerId, TaskActivityType.COMMENT_DELETED, "Comment deleted");
         commentRepository.delete(comment);
     }
 

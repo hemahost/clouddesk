@@ -98,9 +98,20 @@ class TaskCommentControllerIntegrationTests {
         mockMvc.perform(get(commentCollectionPath(), organizationId, projectId, taskId)
                         .session(ownerSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].id").value(firstCommentId))
-                .andExpect(jsonPath("$[1].id").value(secondCommentId));
+                .andExpect(jsonPath("$.content.length()").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(firstCommentId))
+                .andExpect(jsonPath("$.content[1].id").value(secondCommentId))
+                .andExpect(jsonPath("$.totalElements").value(2));
+
+        mockMvc.perform(get(commentCollectionPath(), organizationId, projectId, taskId)
+                        .session(ownerSession)
+                        .param("page", "1")
+                        .param("size", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(secondCommentId))
+                .andExpect(jsonPath("$.page").value(1))
+                .andExpect(jsonPath("$.totalPages").value(2));
     }
 
     @Test
@@ -190,7 +201,7 @@ class TaskCommentControllerIntegrationTests {
         mockMvc.perform(get(commentCollectionPath(), organizationId, projectId, taskId)
                         .session(ownerSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1));
+                .andExpect(jsonPath("$.content.length()").value(1));
 
         mockMvc.perform(post(commentCollectionPath(), organizationId, projectId, taskId)
                         .session(ownerSession)
@@ -245,9 +256,9 @@ class TaskCommentControllerIntegrationTests {
         mockMvc.perform(get(commentCollectionPath(), organizationId, projectId, taskId)
                         .session(ownerSession))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].author").doesNotExist())
-                .andExpect(jsonPath("$[0].body").value("Keep this context"));
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].author").doesNotExist())
+                .andExpect(jsonPath("$.content[0].body").value("Keep this context"));
     }
 
     private String commentCollectionPath() {

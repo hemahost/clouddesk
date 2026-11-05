@@ -1,12 +1,12 @@
 package com.clouddesk.task;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.clouddesk.common.api.PageResponse;
 import com.clouddesk.organization.OrganizationAccessService;
 import com.clouddesk.organization.OrganizationMembershipRepository;
 import com.clouddesk.project.Project;
@@ -24,18 +24,21 @@ public class TaskService {
     private final OrganizationAccessService organizationAccessService;
     private final OrganizationMembershipRepository membershipRepository;
     private final ProjectAccessService projectAccessService;
+    private final TaskActivityService activityService;
 
     public TaskService(
             TaskRepository taskRepository,
             TaskAccessService taskAccessService,
             OrganizationAccessService organizationAccessService,
             OrganizationMembershipRepository membershipRepository,
-            ProjectAccessService projectAccessService) {
+            ProjectAccessService projectAccessService,
+            TaskActivityService activityService) {
         this.taskRepository = taskRepository;
         this.taskAccessService = taskAccessService;
         this.organizationAccessService = organizationAccessService;
         this.membershipRepository = membershipRepository;
         this.projectAccessService = projectAccessService;
+        this.activityService = activityService;
     }
 
     @Transactional
@@ -59,25 +62,33 @@ public class TaskService {
                 resolveAssignee(organizationId, request.assigneeUserId()),
                 request.dueDate(),
                 now));
+        activityService.record(task, callerId, TaskActivityType.TASK_CREATED, "Task created");
         return TaskResponse.from(task);
     }
 
     @Transactional(readOnly = true)
-    public List<TaskResponse> getTasks(
+    public PageResponse<TaskResponse> getTasks(
             Long callerId,
             Long organizationId,
             Long projectId,
             TaskStatus status,
             TaskPriority priority,
-            Long assigneeUserId) {
+            Long assigneeUserId,
+            int page,
+            int size) {
         organizationAccessService.requireMember(organizationId, callerId);
         Project project = projectAccessService.requireProject(organizationId, projectId);
         if (assigneeUserId != null) {
             resolveAssignee(organizationId, assigneeUserId);
         }
-        return taskRepository.findProjectTasks(project.getId(), status, priority, assigneeUserId).stream()
-                .map(TaskResponse::from)
-                .toList();
+        return PageResponse.from(
+                taskRepository.findProjectTasks(
+                        project.getId(),
+                        status,
+                        priority,
+                        assigneeUserId,
+                        TaskPagination.pageRequest(page, size)),
+                TaskResponse::from);
     }
 
     @Transactional(readOnly = true)
@@ -100,14 +111,25 @@ public class TaskService {
             UpdateTaskRequest request) {
         Task task = requireMutableTask(callerId, organizationId, projectId, taskId);
         requireCurrentVersion(task, request.version());
+        User previousAssignee = task.getAssignee();
+        User assignee = resolveAssignee(organizationId, request.assigneeUserId());
         task.updateDetails(
                 request.title(),
                 normalizeDescription(request.description()),
                 request.priority(),
-                resolveAssignee(organizationId, request.assigneeUserId()),
+                assignee,
                 request.dueDate(),
                 Instant.now());
         taskRepository.flush();
+        activityService.record(task, callerId, TaskActivityType.TASK_UPDATED, "Task details updated");
+        if (!sameUser(previousAssignee, assignee)) {
+            activityService.record(
+                    task,
+                    callerId,
+                    TaskActivityType.ASSIGNEE_CHANGED,
+                    "Assignee changed from %s to %s"
+                            .formatted(assigneeName(previousAssignee), assigneeName(assignee)));
+        }
         return TaskResponse.from(task);
     }
 
@@ -120,8 +142,14 @@ public class TaskService {
             UpdateTaskStatusRequest request) {
         Task task = requireMutableTask(callerId, organizationId, projectId, taskId);
         requireCurrentVersion(task, request.version());
+        TaskStatus previousStatus = task.getStatus();
         task.updateStatus(request.status(), Instant.now());
         taskRepository.flush();
+        activityService.record(
+                task,
+                callerId,
+                TaskActivityType.STATUS_CHANGED,
+                "Status changed from %s to %s".formatted(previousStatus, request.status()));
         return TaskResponse.from(task);
     }
 
@@ -163,6 +191,16 @@ public class TaskService {
         if (!Objects.equals(task.getVersion(), requestedVersion)) {
             throw new StaleTaskVersionException();
         }
+    }
+
+    private boolean sameUser(User first, User second) {
+        Long firstId = first == null ? null : first.getId();
+        Long secondId = second == null ? null : second.getId();
+        return Objects.equals(firstId, secondId);
+    }
+
+    private String assigneeName(User user) {
+        return user == null ? "Unassigned" : user.getName();
     }
 
     private String normalizeDescription(String description) {
